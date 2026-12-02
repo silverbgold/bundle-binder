@@ -381,6 +381,33 @@ const q1 = async (sql) => (await pool.query(sql)).rows[0];
   await pool.query(`delete from cards where id = '${inBox.id}'`);
   await pool.query("update cards set box = 'Binder A' where name = 'Lightning Bolt'");
   await S.click('[data-act="tab"][data-tab="inventory"]');
+
+  // many photos at once: single-card photos, then several photos of many cards
+  await S.waitForSelector("#autoread"); await S.uncheck("#autoread");
+  const multi = [];
+  for (const n of [1, 2, 3]) { const pth = path.join(__dirname, `shot-multi-${n}.png`); fs.copyFileSync(cardPng, pth); multi.push(pth); }
+  const before3 = (await q1("select count(*)::int n from cards")).n;
+  await S.setInputFiles("#files", multi);
+  await S.waitForFunction(() => /Added 3 cards/.test((document.getElementById("upmsg") || {}).textContent || ""), null, { timeout: 20000 });
+  const made3 = (await pool.query("select name from cards order by created_at desc limit 3")).rows.map((r) => r.name).sort();
+  ok((await q1("select count(*)::int n from cards")).n === before3 + 3 && made3.join() === "shot multi 1,shot multi 2,shot multi 3", "choosing 3 photos at once adds 3 listings");
+  const group2 = path.join(__dirname, "shot-group-input-2.png"); fs.copyFileSync(groupPng, group2);
+  const beforeG = (await q1("select count(*)::int n from cards")).n;
+  await S.setInputFiles("#manyfile", [groupPng, group2]);
+  await S.waitForSelector("#split-stage .sbox");
+  ok((await S.textContent(".splitbox h2")).includes("photo 1 of 2"), "several photos of many cards: the first opens for checking (photo 1 of 2)");
+  await S.screenshot({ path: path.join(__dirname, "shot-queue.png"), fullPage: true });
+  await S.click('[data-split="go"]');
+  await S.waitForFunction(() => /photo 2 of 2/.test((document.querySelector(".splitbox h2") || {}).textContent || ""), null, { timeout: 20000 });
+  ok((await q1("select count(*)::int n from cards")).n === beforeG + 4, "after adding photo 1's cards, photo 2 opens next");
+  await S.click('[data-split="cancel"]');
+  await S.setInputFiles("#manyfile", [groupPng, group2]);
+  await S.waitForSelector('[data-split="autorest"]');
+  const beforeA = (await q1("select count(*)::int n from cards")).n;
+  await S.click('[data-split="autorest"]');
+  await S.waitForFunction(() => /from 1 more photo/.test((document.getElementById("toast") || {}).textContent || ""), null, { timeout: 30000 });
+  ok((await q1("select count(*)::int n from cards")).n === beforeA + 8, "“add this + the other photos without checking” adds the cards from every photo");
+  await pool.query("delete from cards where name like 'shot multi%' or name like 'shot group input%'");
   await pool.query("delete from cards where name like 'shot group input%'");
   await S.click('[data-act="tab"][data-tab="settings"]'); await S.waitForSelector('[data-s="hold_minutes"]');
   await S.fill('[data-s="hold_minutes"]', "20"); await S.waitForTimeout(900);

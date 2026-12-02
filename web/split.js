@@ -423,7 +423,7 @@ function render() {
   if (!host) return;
   if (!sp) { host.innerHTML = ""; return; }
   var n = sp.boxes.length, adj = sp.mode === "adjust", dis = sp.busy ? ' disabled' : '';
-  host.innerHTML = '<section class="splitbox"><div class="row2"><h2>' + (adj ? 'Adjust photo' + (sp.title ? ': ' + esc(sp.title) : '') : 'Photo of many cards') + '</h2><span class="note" id="split-count">' + countText() + '</span></div>'
+  host.innerHTML = '<section class="splitbox"><div class="row2"><h2>' + (adj ? 'Adjust photo' + (sp.title ? ': ' + esc(sp.title) : '') : 'Photo of many cards' + (sp.queue && sp.queue.total > 1 ? ' <span class="note" style="display:inline">· photo ' + sp.queue.index + ' of ' + sp.queue.total + '</span>' : '')) + '</h2><span class="note" id="split-count">' + countText() + '</span></div>'
     + '<div class="splittools">' + (adj
       ? '<button class="btn sm" data-split="detect"' + dis + '>Auto adjust</button>' + (sp.startBox ? '<button class="btn sm" data-split="reset"' + dis + '>Back to saved crop</button>' : '') + '<button class="btn ghost sm" data-split="clear"' + dis + '>Clear box</button></div>'
       : '<button class="btn sm" data-split="detect"' + dis + '>Find cards again</button>'
@@ -432,7 +432,7 @@ function render() {
     + '<p class="note" role="status">' + esc(sp.msg) + '</p>'
     + '<div class="splitstage" id="split-stage" style="max-width:calc(68vh * ' + (sp.W / sp.H).toFixed(4) + ')"><img src="' + sp.url + '" alt="Photo of several cards" draggable="false">'
     + sp.boxes.map(function (b, i) { return '<div class="sbox" data-i="' + i + '" style="' + boxStyle(b) + '"><span class="sbox-n">' + (i + 1) + (b.r ? ' ↻' + b.r + '°' : '') + '</span><button class="sbox-t" data-split="turn" data-i="' + i + '" aria-label="Turn card ' + (i + 1) + ' a quarter turn" title="Turn a quarter turn">↻</button><button class="sbox-x" data-split="del" data-i="' + i + '" aria-label="Remove box ' + (i + 1) + '">×</button><span class="sbox-r" aria-hidden="true" title="Drag to tilt"></span><span class="sbox-h" aria-hidden="true" title="Drag to resize"></span></div>'; }).join("")
-    + '</div><div class="splitacts"><button class="btn primary" data-split="go"' + (n && !sp.busy && (!adj || n === 1) ? '' : ' disabled') + '>' + (sp.busy ? 'Working…' : adj ? (n === 1 ? 'Save photo' : n ? 'Keep exactly one box to save' : 'Draw a box to save') : 'Add ' + n + ' card' + (n === 1 ? '' : 's')) + '</button><button class="btn ghost" data-split="cancel"' + dis + '>Cancel</button>'
+    + '</div><div class="splitacts"><button class="btn primary" data-split="go"' + (n && !sp.busy && (!adj || n === 1) ? '' : ' disabled') + '>' + (sp.busy ? 'Working…' : adj ? (n === 1 ? 'Save photo' : n ? 'Keep exactly one box to save' : 'Draw a box to save') : 'Add ' + n + ' card' + (n === 1 ? '' : 's')) + '</button>' + (!adj && sp.queue && sp.queue.index < sp.queue.total ? '<button class="btn" data-split="autorest"' + (n && !sp.busy ? '' : ' disabled') + ' title="Add this photo’s cards, then find and add the cards in the other photos without stopping to check">Add this + the other ' + (sp.queue.total - sp.queue.index) + ' photo' + (sp.queue.total - sp.queue.index === 1 ? '' : 's') + ' without checking</button><button class="btn ghost" data-split="skip"' + dis + '>Skip this photo</button>' : '') + '<button class="btn ghost" data-split="cancel"' + dis + '>' + (sp.queue && sp.queue.index < sp.queue.total ? 'Stop' : 'Cancel') + '</button>'
     + '<span class="note">' + (adj ? 'Saves a new, straightened photo for this card. You can adjust it again later from the same original photo.' : 'Each box becomes its own listing, straightened, using the default price, game, condition and box above. The original photo is kept so you can re-crop any card later.') + '</span></div></section>';
 }
 
@@ -461,7 +461,7 @@ function open(file, container, addFn, opts) {
     im.onload = function () {
       sp = { url: url, img: im, W: im.naturalWidth, H: im.naturalHeight, boxes: [], rows: 3, cols: 3, msg: "", busy: false,
              base: (file.name || "group").replace(/\.[^.]+$/, "").replace(/[^a-z0-9_-]+/gi, "-") || "group",
-             mode: opts.mode === "adjust" ? "adjust" : "many", title: opts.title || "", startBox: opts.startBox ? Object.assign({ a: 0, r: 0 }, opts.startBox) : null };
+             mode: opts.mode === "adjust" ? "adjust" : "many", title: opts.title || "", queue: opts.queue || null, startBox: opts.startBox ? Object.assign({ a: 0, r: 0 }, opts.startBox) : null };
       if (sp.startBox) { sp.boxes = [Object.assign({}, sp.startBox)]; sp.msg = "This is the original photo with your saved crop. Move, resize, tilt or turn the box (or tap Auto adjust), then save to cut a new photo from it."; render(); }
       else detect();
       host.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -483,18 +483,30 @@ async function go() {
     return;
   }
   sp.busy = true; sp.msg = "Cutting out and straightening " + sp.boxes.length + " cards…"; render();
-  var boxes = readingOrder(sp.boxes), files = [];
+  var out = await cutAll(sp.img, sp.boxes, sp.base), cb = onAdd; close();
+  if (cb) await cb(out.files, out.meta);
+}
+// one File per box (straightened), plus the whole photo (up to 2400px) and each box in it, so cards can be re-cropped later
+async function cutAll(img, rawBoxes, base) {
+  var W = img.naturalWidth, H = img.naturalHeight, boxes = readingOrder(rawBoxes), files = [];
   for (var i = 0; i < boxes.length; i++) {
-    var blob = await cropBox(sp.img, boxes[i]); if (!blob) continue;
-    files.push(new File([blob], sp.base + "-" + String(i + 1).padStart(2, "0") + ".jpg", { type: "image/jpeg" }));
+    var blob = await cropBox(img, boxes[i]); if (!blob) continue;
+    files.push(new File([blob], base + "-" + String(i + 1).padStart(2, "0") + ".jpg", { type: "image/jpeg" }));
   }
-  // keep the whole photo (up to 2400px) so each card can be re-cropped from it later
-  var f = Math.min(1, 2400 / Math.max(sp.W, sp.H)), ocv = document.createElement("canvas");
-  ocv.width = Math.round(sp.W * f); ocv.height = Math.round(sp.H * f); ocv.getContext("2d").drawImage(sp.img, 0, 0, ocv.width, ocv.height);
+  var f = Math.min(1, 2400 / Math.max(W, H)), ocv = document.createElement("canvas");
+  ocv.width = Math.round(W * f); ocv.height = Math.round(H * f); ocv.getContext("2d").drawImage(img, 0, 0, ocv.width, ocv.height);
   var original = await new Promise(function (r) { ocv.toBlob(r, "image/jpeg", 0.9); });
   var srcBoxes = boxes.map(function (b) { return { cx: b.cx * f, cy: b.cy * f, w: b.w * f, h: b.h * f, a: b.a || 0, r: b.r || 0 }; });
-  var cb = onAdd; close();
-  if (cb) await cb(files, { original: original, boxes: srcBoxes });
+  return { files: files, meta: { original: original, boxes: srcBoxes } };
+}
+// find and cut the cards in a photo without showing the editor (for "add the rest without checking")
+async function autoSplit(file) {
+  var url = URL.createObjectURL(file), im = new Image();
+  try { await new Promise(function (res, rej) { im.onload = res; im.onerror = function () { rej(new Error("couldn’t open " + (file.name || "a photo"))); }; im.src = url; }); }
+  finally { setTimeout(function () { URL.revokeObjectURL(url); }, 0); }
+  var found = []; try { found = detectBoxes(im); } catch (e) { found = []; }
+  if (!found.length) return { files: [], meta: null };
+  return cutAll(im, found, (file.name || "group").replace(/\.[^.]+$/, "").replace(/[^a-z0-9_-]+/gi, "-") || "group");
 }
 
 function bind(container) {
@@ -512,7 +524,9 @@ function bind(container) {
     else if (a === "del") { sp.boxes.splice(i, 1); render(); }
     else if (a === "turn") { var b = sp.boxes[i]; if (b) { b.r = ((b.r || 0) + 90) % 360; render(); } }
     else if (a === "go") go();
-    else if (a === "cancel") close();
+    else if (a === "cancel") { var qc = sp.queue; close(); if (qc && qc.onStop) qc.onStop(); }
+    else if (a === "skip") { var qs = sp.queue; close(); if (qs && qs.onSkip) qs.onSkip(); }
+    else if (a === "autorest") { var qa = sp.queue; if (qa) qa.autoMode = true; go().then(function () { if (qa && qa.onAutoRest) qa.onAutoRest(); }); }
   });
   container.addEventListener("pointerdown", function (e) {
     var st = e.target.closest && e.target.closest("#split-stage"); if (!st || !sp || sp.busy) return;
@@ -558,6 +572,7 @@ function bind(container) {
 }
 
 window.BBSplit = {
+  autoSplit: autoSplit,
   // Opens the editor for one photo inside `container`. When the seller confirms, addFn(files) gets one JPEG File per card.
   // opts: { mode: "adjust", title, startBox } edits one card's photo; addFn({ blob, box }) gets the new crop.
   open: function (file, container, addFn, opts) { if (!container.__bbBound) { bind(container); container.__bbBound = true; } return open(file, container, addFn, opts); },

@@ -110,9 +110,9 @@
     var forSale = A.cards.filter(function (c) { return c.status === "available"; }).length;
     el.innerHTML = '<section class="panel" style="display:flex;flex-direction:column;gap:12px"><h2>Add cards</h2>'
       + '<div class="cols"><label class="field">Default price<input id="d-price" value="1.00" inputmode="decimal"></label><label class="field">Default game<input id="d-game" placeholder="e.g. Lorcana"></label><label class="field">Default condition<select id="d-cond">' + condOpts("NM") + '</select></label><label class="field">Box / location<input id="d-box" placeholder="e.g. 50 MLB #3"></label></div>'
-      + '<div class="drops"><div class="drop" id="drop" tabindex="0" role="button"><b>One card per photo</b><br><span class="note">Drop photos here or click to choose. Each photo becomes a listing named after its file.</span></div>'
-      + '<div class="drop" id="dropmany" tabindex="0" role="button"><b>One photo of many cards</b><br><span class="note">A binder page, a table spread or a scan. Each card gets found, straightened and listed on its own.</span></div></div>'
-      + '<label class="autoread"><input type="checkbox" id="autoread"' + (autoRead() ? ' checked' : '') + '> Read card names from new photos automatically <span class="note" style="display:inline">(free; runs on this computer, so it can take a few seconds per card)</span></label><input type="file" id="files" accept="image/*" multiple hidden><input type="file" id="manyfile" accept="image/*" hidden><div id="split-area"></div>'
+      + '<div class="drops"><div class="drop" id="drop" tabindex="0" role="button"><b>One card per photo</b><br><span class="note">Drop or choose as many photos as you like at once. Each photo becomes its own listing.</span><span class="btn sm dropbtn">Choose photos</span></div>'
+      + '<div class="drop" id="dropmany" tabindex="0" role="button"><b>Photos of many cards</b><br><span class="note">Binder pages, table spreads or scans: one or several photos at once. Every card gets found, straightened and listed on its own.</span><span class="btn sm dropbtn">Choose photos</span></div></div>'
+      + '<label class="autoread"><input type="checkbox" id="autoread"' + (autoRead() ? ' checked' : '') + '> Read card names from new photos automatically <span class="note" style="display:inline">(free; runs on this computer, so it can take a few seconds per card)</span></label><input type="file" id="files" accept="image/*" multiple hidden><input type="file" id="manyfile" accept="image/*" multiple hidden><div id="split-area"></div>'
       + '<details><summary class="note" style="cursor:pointer">Import from a spreadsheet (CSV)</summary><p class="note">Columns: name (required), set, number, game, condition, price, qty, box, status, photo (a web address). A file from Export CSV imports straight back in. Paste from Excel or Google Sheets, or choose a file.</p><textarea id="csv" rows="5" style="width:100%"></textarea><div class="toolbar"><button class="btn sm" data-act="csv">Import rows</button><input type="file" id="csvfile" accept=".csv,.tsv,.txt"></div></details>'
       + '<button class="btn sm" data-act="addblank" style="align-self:flex-start">Add a card without a photo</button><p class="note" id="upmsg" role="status">' + esc(A.up) + '</p></section>'
       + '<section class="panel"><div class="row2"><h2>Inventory <span class="note" style="display:inline">(' + A.cards.length + ' listings, ' + forSale + ' for sale)</span></h2><div class="toolbar" style="margin:0"><button class="btn sm" data-act="export"' + (A.cards.length ? '' : ' disabled') + ' title="Download every card as a spreadsheet (CSV)">Export CSV</button><input id="iq" type="search" placeholder="Filter" value="' + esc(A.q) + '" style="padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--surface)"></div></div><div id="ibulk" class="ibulk"></div><div class="ilist" id="ilist"></div></section>'
@@ -211,10 +211,10 @@
       // add new cards into this box
       + '<section class="panel" style="display:flex;flex-direction:column;gap:12px"><h2>Add cards to this box</h2>'
       + '<div class="cols"><label class="field">Default price<input id="d-price" value="1.00" inputmode="decimal"></label><label class="field">Default game<input id="d-game" placeholder="e.g. Lorcana"></label><label class="field">Default condition<select id="d-cond">' + condOpts("NM") + '</select></label><input type="hidden" id="d-box" value="' + esc(nm) + '"></div>'
-      + '<div class="drops"><div class="drop" id="drop" tabindex="0" role="button"><b>One card per photo</b><br><span class="note">Drop photos here or click to choose.</span></div><div class="drop" id="dropmany" tabindex="0" role="button"><b>One photo of many cards</b><br><span class="note">Each card gets found, straightened and listed.</span></div></div>'
+      + '<div class="drops"><div class="drop" id="drop" tabindex="0" role="button"><b>One card per photo</b><br><span class="note">Drop or choose as many photos as you like.</span><span class="btn sm dropbtn">Choose photos</span></div><div class="drop" id="dropmany" tabindex="0" role="button"><b>Photos of many cards</b><br><span class="note">One or several photos; every card gets found and listed.</span><span class="btn sm dropbtn">Choose photos</span></div></div>'
       + '<label class="autoread"><input type="checkbox" id="d-unposted" checked> Keep new cards off the shop until I post this box</label>'
       + '<label class="autoread"><input type="checkbox" id="autoread"' + (autoRead() ? ' checked' : '') + '> Read card names from new photos automatically</label>'
-      + '<input type="file" id="files" accept="image/*" multiple hidden><input type="file" id="manyfile" accept="image/*" hidden><div id="split-area"></div><p class="note" id="upmsg" role="status">' + esc(A.up) + '</p>'
+      + '<input type="file" id="files" accept="image/*" multiple hidden><input type="file" id="manyfile" accept="image/*" multiple hidden><div id="split-area"></div><p class="note" id="upmsg" role="status">' + esc(A.up) + '</p>'
       + '<details' + (A.boxQ ? ' open' : '') + '><summary class="note" style="cursor:pointer">Move cards you already have into this box</summary><div class="toolbar" style="margin:10px 0 6px"><input id="box-q" type="search" placeholder="Search your other cards" value="' + esc(A.boxQ) + '"><button class="btn sm primary" data-act="box-movehere">Move ticked cards here</button></div><div id="mvlist" class="mvlist"></div></details></section>'
       + '<section class="panel"><div class="row2"><h2>In this box</h2><span class="note" id="boxcount">' + st.n + ' card' + (st.n === 1 ? '' : 's') + '</span></div><div id="boxlist" class="boxlist" style="margin-top:10px"></div></section>';
     renderMoveList(); renderBoxContents();
@@ -343,12 +343,20 @@
   async function addPhotos(files) {
     files = Array.prototype.filter.call(files, function (f) { return /^image\//.test(f.type); }).sort(function (a, b) { return a.name.localeCompare(b.name, undefined, { numeric: true }); });
     if (!files.length) return;
-    var d = defaults(), done = 0, failed = 0, rows = [];
-    for (var i = 0; i < files.length; i++) {
-      A.up = "Uploading " + (i + 1) + " of " + files.length + "…"; var m = document.getElementById("upmsg"); if (m) m.textContent = A.up;
-      try { var path = await uploadPhoto(files[i]); files[i].__bbPath = path; rows.push(Object.assign({ name: files[i].name.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ").trim() || "New card", image_path: path, qty: 1 }, d, files[i].bbExtra || {})); done++; }
-      catch (e) { failed++; }
+    var d = defaults(), done = 0, failed = 0, slots = new Array(files.length), next = 0, finished = 0;
+    var show = function () { A.up = "Uploading " + finished + " of " + files.length + " photo" + (files.length === 1 ? "" : "s") + "…"; var m = document.getElementById("upmsg"); if (m) m.textContent = A.up; };
+    show();
+    // three uploads at a time; listings keep the photos' order
+    async function worker() {
+      while (next < files.length) {
+        var k = next++, f = files[k];
+        try { var path = await uploadPhoto(f); f.__bbPath = path; slots[k] = Object.assign({ name: f.name.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ").trim() || "New card", image_path: path, qty: 1 }, d, f.bbExtra || {}); done++; }
+        catch (e) { failed++; }
+        finished++; show();
+      }
     }
+    await Promise.all([worker(), worker(), worker()]);
+    var rows = slots.filter(Boolean);
     var created = [];
     if (rows.length) {
       var r = await sb.from("cards").insert(rows).select("id,name,image_path");
@@ -361,6 +369,7 @@
       var byPath = {}; rows.forEach(function (row, k) { byPath[row.image_path] = files.filter(function (f) { return f.__bbPath === row.image_path; })[0]; });
       readNames(created.map(function (c) { return { id: c.id, file: byPath[c.image_path], onlyIfName: c.name }; }));
     }
+    return done;
   }
   /* ---------- free name reading (OCR, in the browser) ---------- */
   function autoRead() { try { return localStorage.getItem("bb-autoread") !== "0"; } catch (e) { return true; } }
@@ -369,7 +378,7 @@
   // items: [{ id, file?, onlyIfName? }]. onlyIfName: only replace the name if it hasn't been edited since upload.
   async function readNames(items) {
     if (!window.BBOcr || !items.length) return { named: 0, total: 0 };
-    if (reader.busy) { toast("Still reading the last batch. Try again in a moment."); return { named: 0, total: 0 }; }
+    if (reader.busy) { (reader.pending = reader.pending || []).push.apply(reader.pending, items); return { named: 0, total: 0, queued: true }; }
     reader.busy = true;
     var named = 0, numbered = 0, unsure = 0, failed = 0;
     try {
@@ -402,6 +411,7 @@
         + (unsure ? " " + unsure + " couldn’t be read clearly; please fill those in." : "") + (failed ? " " + failed + " failed." : "") + " Check the names and prices below.");
     } catch (e) { readMsg("Couldn’t start the name reader: " + (e.message || e)); }
     reader.busy = false;
+    if (reader.pending && reader.pending.length) { var more = reader.pending; reader.pending = []; setTimeout(function () { readNames(more); }, 0); }
     return { named: named, total: items.length };
   }
 
@@ -426,9 +436,12 @@
   }
 
   // one photo of many cards → the splitter finds each card, the seller checks the boxes, each crop becomes a listing
-  function openMany(file) {
-    var area = document.getElementById("split-area"); if (!area || !window.BBSplit) return;
-    window.BBSplit.open(file, area, async function (files, meta) {
+  // photos of many cards: check them one after another (or let the rest go through automatically)
+  function openMany(photos) {
+    photos = (Array.isArray(photos) ? photos : [photos]).filter(function (f) { return f && /^image\//.test(f.type); });
+    if (!photos.length || !window.BBSplit) return;
+    var at = 0, total = photos.length;
+    async function addFrom(files, meta) {
       if (meta && meta.original) {
         try {
           var m = document.getElementById("upmsg"); if (m) m.textContent = "Saving the original photo so you can re-crop later…";
@@ -437,7 +450,29 @@
         } catch (e) { /* the cards still get listed; they just can't be re-cropped from the original */ }
       }
       return addPhotos(files);
-    }).catch(function (e) { toast(e.message || "That photo couldn’t be opened."); });
+    }
+    function next() {
+      if (at >= total) return;
+      var area = document.getElementById("split-area"); if (!area) return;
+      var photo = photos[at], queue = { index: at + 1, total: total, onSkip: next, onAutoRest: autoRest,
+        onStop: function () { var left = total - queue.index + 1; if (left > 0) toast("Stopped. " + left + " photo" + (left === 1 ? " wasn’t" : "s weren’t") + " added."); at = total; } };
+      at++;
+      window.BBSplit.open(photo, area, async function (files, meta) { await addFrom(files, meta); if (!queue.autoMode) next(); }, { queue: queue })
+        .catch(function (e) { toast((photo.name ? photo.name + ": " : "") + (e.message || "That photo couldn’t be opened.")); next(); });
+    }
+    async function autoRest() {
+      var added = 0, empty = 0, start = at;
+      while (at < total) {
+        var photo = photos[at++];
+        readMsg("Finding the cards in photo " + at + " of " + total + "…");
+        try {
+          var r = await window.BBSplit.autoSplit(photo);
+          if (r.files.length) added += (await addFrom(r.files, r.meta)) || 0; else empty++;
+        } catch (e) { empty++; }
+      }
+      toast("Added " + added + " card" + (added === 1 ? "" : "s") + " from " + (total - start) + " more photo" + (total - start === 1 ? "" : "s") + "." + (empty ? " No cards were found in " + empty + "; add those with one card per photo." : ""));
+    }
+    next();
   }
   function parseCSV(text) {
     text = String(text || "").replace(/^﻿/, "");
@@ -637,7 +672,7 @@
     }
     if ((t.id === "bk-status" || t.id === "bk-condition") && t.value) { var key = t.id.slice(3), pv = {}; pv[key] = t.value; var lab = t.options[t.selectedIndex].text; bulkUpdate(pv, (key === "status" ? "Status" : "Condition") + " set to " + lab); return; }
     if (t.id === "files") { addPhotos(t.files); }
-    if (t.id === "manyfile" && t.files[0]) openMany(t.files[0]);
+    if (t.id === "manyfile" && t.files.length) openMany(Array.prototype.slice.call(t.files));
     if (t.id === "autoread") { try { localStorage.setItem("bb-autoread", t.checked ? "1" : "0"); } catch (e) {} }
     if (t.id === "csvfile" && t.files[0]) { var fr = new FileReader(); fr.onload = function () { importCSV(String(fr.result)); }; fr.readAsText(t.files[0]); }
     if (t.id === "onefile" && t.files[0]) { try { var path = await uploadPhoto(t.files[0]); await saveCard(t.dataset.id, { image_path: path, src_path: "", src_box: null }); await loadCards(); renderRows(); } catch (er) { toast("Photo upload failed: " + (er.message || er)); } }
@@ -647,7 +682,7 @@
   app.addEventListener("drop", function (e) {
     var d = e.target.closest && e.target.closest("#drop, #dropmany"); if (!d) return;
     e.preventDefault(); d.classList.remove("over");
-    if (d.id === "dropmany") { var f = Array.prototype.find.call(e.dataTransfer.files, function (x) { return /^image\//.test(x.type); }); if (f) openMany(f); else toast("Drop a photo (JPG, PNG or WebP)."); }
+    if (d.id === "dropmany") { var imgs = Array.prototype.filter.call(e.dataTransfer.files, function (x) { return /^image\//.test(x.type); }); if (imgs.length) openMany(imgs); else toast("Drop photos (JPG, PNG or WebP)."); }
     else addPhotos(e.dataTransfer.files);
   });
   app.addEventListener("keydown", function (e) { if (e.key === "Enter" && e.target.id === "newbox") { e.preventDefault(); var bn = document.querySelector('[data-act="box-new"]'); if (bn) bn.click(); } });
