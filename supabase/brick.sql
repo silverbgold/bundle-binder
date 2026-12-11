@@ -786,3 +786,11 @@ revoke all on function ensure_profile(), update_profile(jsonb), claim_card(uuid,
   request_shipping(uuid), send_feedback(text), buy_leftover(uuid, boolean),
   admin_send_invoices(uuid[]), admin_mark_invoice_paid(uuid), admin_forfeit_stack(uuid, boolean), admin_late_claim(uuid, uuid, text), admin_make_invoice(uuid),
   admin_stacks(), admin_stack_detail(uuid), admin_sale_detail(uuid), admin_buyers() from anon;
+
+-- close sales on the minute even when nobody has the site open (Supabase's pg_cron; skipped where it isn't available)
+do $$ begin
+  create extension if not exists pg_cron;
+  perform cron.unschedule(jobid) from cron.job where jobname = 'brick-close-sales';
+  perform cron.schedule('brick-close-sales', '* * * * *', 'select public.close_due_sales()');
+exception when others then raise notice 'pg_cron not available: sales close when the site is next opened';
+end $$;

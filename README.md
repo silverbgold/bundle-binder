@@ -92,6 +92,53 @@ Tip: do a test run first with Stripe's *test mode* keys (`sk_test_...`) and card
 
 ---
 
+## Brick Builder (stack sales with A–D claims)
+
+Built from Brick's spec. Buyers build one **Brick** (their stack) at card prices: no bundles. Choose what buyers see in
+**Settings → What buyers see**: Brick Builder, the bundle shop, or a home page that offers both. Brick Builder lives at
+`/brick.html`; the bundle shop at `/shop.html`; the home page sends buyers to the one you chose.
+
+**Database:** run `supabase/brick.sql` after `schema.sql` (safe to run again).
+
+**Buyers** (`web/brick.html`, `brick.js`): sign in with X or email → Upcoming Releases (countdowns), Open Stacks (board
+thumbnails → zoomed board → tap a card → Full / A / B / C / D with prices → plain-words confirm → 3-2-1 countdown with
+Cancel → "YOU GOT IT!"), My Stack (leading / bumped / won, running total, free-shipping bar, VIP credit, deposit, ship my
+Brick, public or private), FAQ / Help, Account (address, payment methods, invoice delivery, invoices with Venmo / Cash App /
+Zelle buttons), Feedback, and Leftovers (searchable archive: add to my Brick or ship now). The running total is always on
+screen (sidebar on computers, top bar on phones). Boards refresh every 3 seconds; outbid alerts pop up on the page (and as a
+browser notification if allowed). Buyers pick 4 / 6 / 9 / 16 cards per screen; swipe between pages and boards; flip a card to
+see its back; optional quick claim buttons on big cards.
+
+**Rules (all enforced in the database):** A > B > C > D; same letter → earliest confirm (server time to the millisecond).
+C is a board-wide cleanup at the C price; D counts only if nobody claims C. Claims lock after the countdown and can be
+outbid until close. Sales close at their close time by themselves (11:59 PM ET on day 3 by default): winners are set,
+unclaimed cards go to the archive at the box price, and a draft invoice is made for every buyer: cards + $10 deposit (non-VIP,
+first invoice), deposit credited back at $75, VIP pays $10 shipping if still under $75 after two sales. Non-VIPs with an unpaid
+invoice can't claim; VIPs can't go past their credit limit. Deposit, threshold, pay window, VIP limit, VIP-after-N-paid-stacks
+and countdown length are in Settings.
+
+**Seller** (dashboard tabs Stack sales · Stacks · Buyers): Create stack sale (name, open/close times in ET, A–D or full
+price, cards per board, folder / multi-file / phone upload, front-back pairing in scanner order with swap / reorder / remove,
+boards preview, publish now or save draft, duplicate a sale, download board images for X), claims by card with a late claim
+for unwon cards, archive details + private storage location per card; the stack dashboard (stack #, username, cards, total,
+invoice sent, paid, requesting shipping, owed; filters), review / edit / send invoices, mark paid, deposit paid, mark shipped,
+stack-ditcher forfeit (voids invoices, keeps the deposit, returns cards to the archive, blocks the buyer), printable packing
+list by stacking spot, CSV export; buyers with gold star VIP toggle and limit, block, paste-in import of open X stacks
+(`x_handle, spot, total, label=price; …`), and the feedback inbox. Sellers and events (multi-seller sales) are in Settings.
+
+**Things to set up in your accounts** (not code):
+1. **Email sign-up:** Supabase's built-in email sender only sends a few emails an hour. Either set up your own SMTP
+   (Authentication → Emails → SMTP settings) or turn off **Confirm email** (Authentication → Sign In / Providers → Email).
+2. **Continue with X:** create an app at developer.x.com (callback URL `https://<project-ref>.supabase.co/auth/v1/callback`),
+   then paste its API key and secret into Supabase → Authentication → Sign In / Providers → **Twitter (X)**.
+3. **Auth URLs:** Supabase → Authentication → URL Configuration: Site URL = your site; add `https://brickroomhq.com/**` and
+   `https://silverbgold.github.io/bundle-binder/**` as redirect URLs.
+4. **brickroomhq.com:** in Squarespace DNS add the four A records (185.199.108.153, .109.153, .110.153, .111.153) and a
+   CNAME `www → silverbgold.github.io`. Once DNS resolves, set the custom domain in GitHub → Settings → Pages and tick
+   Enforce HTTPS. Update the Stripe `SITE_URL` secret to the new address.
+5. **Invoice emails:** invoices appear in each buyer's account; the dashboard's **Email it** button opens your mail app with
+   the invoice filled in. Automatic emails need an email service (for example Resend) and can be added later.
+
 ## How holds work
 
 - **Adding a card** reserves one copy for that buyer. Other buyers see *"In someone's cart"* and can't add it.
@@ -117,7 +164,7 @@ Tip: do a test run first with Stripe's *test mode* keys (`sk_test_...`) and card
 ## Not in this version yet
 
 These are still in the claude.ai version, which you can keep using alongside this one, or ask Claude to bring over:
-Claude reading cards from photos, market prices, the Stacks claim sheet and invoices,
+Claude reading cards from photos, market prices,
 and buyer stack-code logins.
 
 ## Tests
