@@ -29,7 +29,9 @@
       app.innerHTML = '<div class="wrap"><div class="panel" style="margin-top:40px;display:flex;flex-direction:column;gap:10px"><h2>Not a seller account</h2><p class="note">You’re signed in as ' + esc(user.email || "a buyer") + ', but this account isn’t set up as a seller. In Supabase, run:<br><code>insert into admins values (\'' + esc(user.id) + '\');</code></p><button class="btn" data-act="signout">Sign out</button></div></div>';
       return;
     }
-    await loadAll(); render();
+    await loadAll();
+    if (A.settings && A.settings.shop_mode === "brick" && A.tab === "orders") A.tab = "sales";
+    render();
     setInterval(async function () { if (document.hidden) return; if (A.tab === "orders" && !busy()) { await loadOrders(); renderOrders(); } }, 20000);
   }
   function loginView() {
@@ -77,10 +79,14 @@
   function render() {
     var open = A.orders.filter(function (o) { return o.status === "awaiting_payment" || o.status === "paid"; }).length;
     app.innerHTML = '<div class="wrap"><header class="top"><div><div class="eyebrow">Seller dashboard</div><h1>' + esc(A.settings.shop_name) + '</h1></div>'
-      + '<div class="tabs"><button data-act="tab" data-tab="orders" aria-pressed="' + (A.tab === "orders") + '">Orders' + (open ? ' (' + open + ')' : '') + '</button><button data-act="tab" data-tab="inventory" aria-pressed="' + (A.tab === "inventory") + '">Inventory</button>' + (A.boxesReady ? '<button data-act="tab" data-tab="boxes" aria-pressed="' + (A.tab === "boxes") + '">Boxes</button>' : '') + '<button data-act="tab" data-tab="settings" aria-pressed="' + (A.tab === "settings") + '">Settings</button><button data-act="signout">Sign out</button></div></header>'
+      + '<div class="tabs">' + (brickOn() ? [["sales", "Stack sales"], ["stacks", "Stacks"], ["buyers", "Buyers"]].map(function (x) { return '<button data-act="tab" data-tab="' + x[0] + '" aria-pressed="' + (A.tab === x[0]) + '">' + x[1] + '</button>'; }).join("") : '') + (A.settings.shop_mode === "brick" ? '' : '<button data-act="tab" data-tab="orders" aria-pressed="' + (A.tab === "orders") + '">Orders' + (open ? ' (' + open + ')' : '') + '</button><button data-act="tab" data-tab="inventory" aria-pressed="' + (A.tab === "inventory") + '">Inventory</button>') + (A.boxesReady ? '<button data-act="tab" data-tab="boxes" aria-pressed="' + (A.tab === "boxes") + '">Boxes</button>' : '') + '<button data-act="tab" data-tab="settings" aria-pressed="' + (A.tab === "settings") + '">Settings</button><button data-act="signout">Sign out</button></div></header>'
       + '<div class="adm" id="main"></div></div>';
-    if (A.tab === "orders") renderOrders(); else if (A.tab === "inventory") renderInventory(); else if (A.tab === "boxes") renderBoxes(); else renderSettings();
+    if (A.tab === "orders") renderOrders(); else if (A.tab === "inventory") renderInventory(); else if (A.tab === "boxes") renderBoxes();
+    else if (["sales", "stacks", "buyers"].indexOf(A.tab) >= 0 && window.BBBrickAdmin) window.BBBrickAdmin.render(A.tab, document.getElementById("main"));
+    else renderSettings();
   }
+  // Brick Builder is available once its tables exist (settings.shop_mode)
+  function brickOn() { return !!(A.settings && A.settings.shop_mode !== undefined && window.BBBrickAdmin); }
   function renderOrders() {
     var el = document.getElementById("main"); if (!el || A.tab !== "orders") return;
     var f = A.filter, list = A.orders.filter(function (o) { return f === "all" || (f === "open" ? (o.status === "awaiting_payment" || o.status === "paid") : o.status === f); });
@@ -248,6 +254,7 @@
 
   function renderSettings() {
     var el = document.getElementById("main"); if (!el || A.tab !== "settings") return;
+    setTimeout(function () { if (brickOn()) window.BBBrickAdmin.afterSettings(el); }, 0);
     var s = A.settings, p = s.pay || {};
     el.innerHTML = '<section class="panel" style="display:flex;flex-direction:column;gap:12px"><h2>Shop</h2><div class="cols">'
       + '<label class="field">Shop name<input data-s="shop_name" value="' + esc(s.shop_name) + '"></label><label class="field">Currency symbol<input data-s="currency_symbol" value="' + esc(s.currency_symbol) + '" maxlength="4"></label>'
@@ -688,5 +695,6 @@
   app.addEventListener("keydown", function (e) { if (e.key === "Enter" && e.target.id === "newbox") { e.preventDefault(); var bn = document.querySelector('[data-act="box-new"]'); if (bn) bn.click(); } });
   app.addEventListener("keydown", function (e) { if ((e.key === "Enter" || e.key === " ") && e.target.id && (e.target.id === "drop" || e.target.id === "dropmany")) { e.preventDefault(); e.target.click(); } });
 
+  window.BBAdmin = { sb: sb, A: A, esc: esc, money: money, toCents: toCents, imgUrl: imgUrl, toast: toast, resize: resize, uploadBlob: uploadBlob, uploadPhoto: uploadPhoto, condOpts: condOpts, saveSettings: saveSettings, render: render };
   boot();
 })();

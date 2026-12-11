@@ -1,0 +1,463 @@
+/* Brick Builder — seller tools inside the dashboard: create stack sales, manage boards and claims,
+   the stack dashboard with invoices, buyers and gold star VIPs, packing lists and settings. */
+(function () {
+  "use strict";
+  var X = function () { return window.BBAdmin; };
+  var K = { view: "list", sales: [], stats: {}, saleId: null, detail: [], pick: null, wiz: null, stacks: [], filter: "all", stackId: null, stack: null, buyers: [], feedback: [], imports: [], sellers: [], events: [], drafts: null };
+  var NAT = function (a, b) { return a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" }); };
+  function esc(s) { return X().esc(s); }
+  function money(c) { c = Math.round(c || 0); var n = Math.abs(c); return (c < 0 ? "-" : "") + "$" + Math.floor(n / 100).toLocaleString("en-US") + "." + String(n % 100).padStart(2, "0"); }
+  function dollars(c) { return (Math.round(c || 0) / 100).toFixed(2); }
+  function el(id) { return document.getElementById(id); }
+  function main() { return el("main"); }
+  function toast(m) { X().toast(m); }
+
+  /* ---------- Eastern time ---------- */
+  function etParts(d) {
+    var f = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false });
+    var o = {}; f.formatToParts(d).forEach(function (p) { o[p.type] = p.value; }); if (o.hour === "24") o.hour = "00"; return o;
+  }
+  function isoToET(iso) { var o = etParts(new Date(iso)); return o.year + "-" + o.month + "-" + o.day + "T" + o.hour + ":" + o.minute; }
+  function etToISO(local) {
+    var m = String(local || "").match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/); if (!m) return null;
+    var guess = Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]);
+    for (var i = 0; i < 2; i++) { var o = etParts(new Date(guess)); var shown = Date.UTC(+o.year, +o.month - 1, +o.day, +o.hour, +o.minute); guess += Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]) - shown; }
+    return new Date(guess).toISOString();
+  }
+  function etLabel(iso) { return new Date(iso).toLocaleString("en-US", { timeZone: "America/New_York", weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) + " ET"; }
+  function defaultTimes() {   // opens at the next full hour; closes 11:59 PM ET on day 3
+    var o = etParts(new Date(Date.now() + 3600000)), open = o.year + "-" + o.month + "-" + o.day + "T" + o.hour + ":00";
+    var d = new Date(Date.UTC(+o.year, +o.month - 1, +o.day + 2)), close = d.toISOString().slice(0, 10) + "T23:59";
+    return { opens: open, closes: close };
+  }
+  function gridFor(cents) { return cents <= 50 ? 16 : cents <= 200 ? 9 : cents <= 500 ? 4 : 1; }
+  function colsFor(n) { return n <= 1 ? 1 : n <= 4 ? 2 : n <= 9 ? 3 : n <= 16 ? 4 : 5; }
+  function stateOf(s) { var n = Date.now(); if (!s.published) return "draft"; if (s.status === "closed" || Date.parse(s.closes_at) <= n) return "closed"; if (Date.parse(s.opens_at) > n) return "upcoming"; return "open"; }
+  var STATE = { draft: ["Draft", ""], upcoming: ["Scheduled", "acc"], open: ["Live", "ok"], closed: ["Closed", ""] };
+  function prices(s) { return s.format === "full" ? money(s.price_full_cents) + " each" : "A " + money(s.price_a_cents) + " · B " + money(s.price_b_cents) + " · C " + money(s.price_c_cents) + " · D " + money(s.price_d_cents); }
+
+  /* ---------- data ---------- */
+  async function loadSales() {
+    var sb = X().sb;
+    var r = await Promise.all([sb.from("sales").select("*").order("opens_at", { ascending: false }), sb.rpc("brick_sales"), sb.from("sellers").select("*").order("name"), sb.from("events").select("*").order("starts_at", { ascending: false })]);
+    K.sales = r[0].data || []; K.stats = {}; (r[1].data || []).forEach(function (x) { K.stats[x.id] = x; });
+    K.sellers = r[2].data || []; K.events = r[3].data || [];
+  }
+
+  /* ---------- render entry ---------- */
+  function render(tab, box) {
+    if (!box) return;
+    if (tab === "sales") { box.innerHTML = '<p class="note">Loading…</p>'; X().sb.rpc("close_due_sales").then(function () {}, function () {}); loadSales().then(function () { renderSales(); }); }
+    else if (tab === "stacks") { box.innerHTML = '<p class="note">Loading…</p>'; loadStacks().then(renderStacks); }
+    else if (tab === "buyers") { box.innerHTML = '<p class="note">Loading…</p>'; loadBuyers().then(renderBuyers); }
+  }
+  function renderSales() {
+    if (K.view === "create") return renderWizard();
+    if (K.view === "sale") return renderSale();
+    var m = main(); if (!m) return;
+    m.innerHTML = '<section class="panel bkp"><div class="row2"><h2>Stack sales</h2><button class="btn primary big" data-bk="create">+ Create stack sale</button></div>'
+      + '<p class="note">Name the sale, set when claims open and close (ET), the A–D prices and cards per board, then upload your scans. The site numbers the cards, builds the boards and opens them on time.</p>'
+      + (K.sales.length ? '<div class="bktable"><table><thead><tr><th>Sale</th><th>Status</th><th>Opens</th><th>Closes</th><th>Prices</th><th class="r">Cards</th><th class="r">Claimed</th><th></th></tr></thead><tbody>'
+        + K.sales.map(function (s) { var st = STATE[stateOf(s)], x = K.stats[s.id] || {}; return '<tr><td><b>' + esc(s.name) + '</b>' + (s.seller_id ? '<br><small class="note">' + esc((K.sellers.find(function (z) { return z.id === s.seller_id; }) || {}).name || "") + '</small>' : '') + '</td><td><span class="chip ' + st[1] + '">' + st[0] + '</span></td><td>' + esc(etLabel(s.opens_at)) + '</td><td>' + esc(etLabel(s.closes_at)) + '</td><td class="note">' + prices(s) + '</td><td class="r">' + (x.cards_posted || 0) + '</td><td class="r">' + (x.cards_sold || 0) + '</td>'
+          + '<td class="acts1"><button class="btn sm" data-bk="open-sale" data-id="' + s.id + '">Open</button><button class="btn sm ghost" data-bk="dup" data-id="' + s.id + '">Duplicate</button></td></tr>'; }).join("") + '</tbody></table></div>' : '<p class="empty">No stack sales yet. Tap “Create stack sale” to make the first one.</p>')
+      + '</section>';
+  }
+
+  /* ---------- create stack sale ---------- */
+  function newWizard(from) {
+    var saved = {}; try { saved = JSON.parse(localStorage.getItem("bk-sale-defaults") || "{}"); } catch (e) {}
+    var src = from || saved, t = defaultTimes();
+    K.wiz = {
+      name: from ? from.name + " (copy)" : "", format: src.format || "split", seller_id: src.seller_id || "", event_id: src.event_id || "",
+      a: src.price_a_cents != null ? src.price_a_cents : 200, b: src.price_b_cents != null ? src.price_b_cents : 100, c: src.price_c_cents != null ? src.price_c_cents : 50, d: src.price_d_cents != null ? src.price_d_cents : 50, full: src.price_full_cents != null ? src.price_full_cents : 1000,
+      per: src.per_board || 9, opens: t.opens, closes: t.closes, publish: true, pairs: src.pairs != null ? src.pairs : true, files: [], items: [], busy: false, msg: ""
+    };
+  }
+  function preset(cents) {
+    var w = K.wiz; w.format = cents >= 1000 ? "full" : "split";
+    if (w.format === "full") w.full = cents; else { w.a = cents; w.b = Math.round(cents / 2); w.c = w.d = Math.max(5, Math.round(cents / 4 / 5) * 5); if (cents === 200) { w.b = 100; w.c = w.d = 50; } }
+    w.per = gridFor(cents);
+  }
+  function wizItems() {   // fronts and backs, paired in file order (scanner: file 1 front, file 2 back)
+    var w = K.wiz, files = w.files.slice().sort(function (a, b) { return NAT(a.webkitRelativePath || a.name, b.webkitRelativePath || b.name); }), out = [];
+    if (w.pairs) for (var i = 0; i < files.length; i += 2) out.push({ front: files[i], back: files[i + 1] || null });
+    else files.forEach(function (f) { out.push({ front: f, back: null }); });
+    out.forEach(function (it) { it.fu = URL.createObjectURL(it.front); it.bu = it.back ? URL.createObjectURL(it.back) : ""; });
+    w.items = out;
+  }
+  function renderWizard() {
+    var w = K.wiz, m = main(); if (!m) return;
+    var pc = function (k, label) { return '<label class="field">' + label + '<input data-wz="' + k + '" inputmode="decimal" value="' + dollars(w[k]) + '"></label>'; };
+    m.innerHTML = '<section class="panel bkp"><div class="row2"><button class="btn ghost sm" data-bk="list">← Stack sales</button><h2>Create stack sale</h2></div>'
+      + '<div class="wzgrid"><label class="field wide">Sale name<input data-wz="name" value="' + esc(w.name) + '" placeholder="e.g. $2 box · Friday drop" maxlength="80"></label>'
+      + '<div class="wide presets"><span class="note">Quick set:</span>' + [[50, "50¢ box"], [100, "$1 box"], [200, "$2 box"], [500, "$5 box"], [1000, "$10+ singles"]].map(function (p) { return '<button class="btn sm" data-bk="preset" data-c="' + p[0] + '">' + p[1] + '</button>'; }).join("") + '</div>'
+      + '<label class="field">Claim style<select data-wz="format"><option value="split"' + (w.format === "split" ? ' selected' : '') + '>A / B / C / D split</option><option value="full"' + (w.format === "full" ? ' selected' : '') + '>Full price only</option></select></label>'
+      + (w.format === "split" ? pc("a", "A price") + pc("b", "B price") + pc("c", "C price (cleanup, each)") + pc("d", "D price") : pc("full", "Price per card"))
+      + '<label class="field">Cards per board<select data-wz="per">' + [1, 4, 9, 16, 25].map(function (n) { return '<option value="' + n + '"' + (w.per === n ? ' selected' : '') + '>' + n + (n === 1 ? ' (one per board)' : ' (' + colsFor(n) + '×' + colsFor(n) + ')') + '</option>'; }).join("") + '</select></label>'
+      + '<label class="field">Claims open (ET)<input type="datetime-local" data-wz="opens" value="' + esc(w.opens) + '"></label><label class="field">Claims close (ET)<input type="datetime-local" data-wz="closes" value="' + esc(w.closes) + '"></label>'
+      + (K.sellers.length ? '<label class="field">Seller<select data-wz="seller_id"><option value="">Brick (main shop)</option>' + K.sellers.map(function (s) { return '<option value="' + s.id + '"' + (w.seller_id === s.id ? ' selected' : '') + '>' + esc(s.name) + '</option>'; }).join("") + '</select></label>' : '')
+      + (K.events.length ? '<label class="field">Event<select data-wz="event_id"><option value="">No event</option>' + K.events.map(function (s) { return '<option value="' + s.id + '"' + (w.event_id === s.id ? ' selected' : '') + '>' + esc(s.name) + (s.tag ? ' ' + esc(s.tag) : '') + '</option>'; }).join("") + '</select></label>' : '')
+      + '</div>'
+      + '<h3>Card scans</h3><div class="drops"><div class="drop" id="bk-drop" tabindex="0" role="button"><b>Upload a folder or many scans</b><br><span class="note">Drop files here, or choose:</span><span class="dropbtns"><button class="btn sm" data-bk="pick-folder">Choose folder</button><button class="btn sm" data-bk="pick-files">Choose files</button></span></div></div>'
+      + '<input type="file" id="bk-folder" webkitdirectory directory multiple hidden><input type="file" id="bk-files" accept="image/*" multiple hidden>'
+      + '<label class="autoread"><input type="checkbox" data-wz="pairs"' + (w.pairs ? ' checked' : '') + '> Front and back scans (file 1 front, file 2 back, and so on)</label>'
+      + (w.items.length ? itemsHTML() : '<p class="note">No scans yet.</p>')
+      + '<div class="wzfoot"><label class="autoread"><input type="checkbox" data-wz="publish"' + (w.publish ? ' checked' : '') + '> Publish: show it in Upcoming now and open claims at the open time</label>'
+      + '<p class="note" id="wz-msg" role="status">' + esc(w.msg) + '</p><div class="acts"><button class="btn ghost" data-bk="list">Cancel</button><button class="btn primary big" data-bk="save-sale"' + (w.busy ? ' disabled' : '') + '>' + (w.busy ? 'Working…' : w.publish ? 'Create and publish' : 'Save as draft') + '</button></div></div></section>';
+  }
+  function itemsHTML() {
+    var w = K.wiz, per = w.per, boards = Math.ceil(w.items.length / per);
+    var h = '<div class="row2"><b>' + w.items.length + ' card' + (w.items.length === 1 ? '' : 's') + (w.pairs ? ' (' + w.files.length + ' files, front + back)' : '') + ' on ' + boards + ' board' + (boards === 1 ? '' : 's') + '</b><span class="note">Drag to reorder. Numbers follow this order.</span></div>'
+      + (w.pairs && w.files.length % 2 ? '<p class="warn">An odd number of files: the last card has no back. Check the pairs below.</p>' : '')
+      + '<div class="pairs">' + w.items.map(function (it, i) {
+        return '<div class="pair" draggable="true" data-i="' + i + '"><span class="pnum">' + (i + 1) + '</span><img src="' + it.fu + '" alt="Front of card ' + (i + 1) + '">' + (w.pairs ? (it.bu ? '<img class="pback" src="' + it.bu + '" alt="Back">' : '<span class="pback none">no back</span>') : '')
+          + '<span class="pbtns">' + (w.pairs ? '<button class="btn sm" data-bk="swap" data-i="' + i + '" title="Swap front and back">⇄</button>' : '') + '<button class="btn sm" data-bk="mv" data-i="' + i + '" data-d="-1" aria-label="Move earlier">‹</button><button class="btn sm" data-bk="mv" data-i="' + i + '" data-d="1" aria-label="Move later">›</button><button class="btn sm danger" data-bk="rm" data-i="' + i + '" aria-label="Remove">✕</button></span></div>';
+      }).join("") + '</div>';
+    h += '<h3>Boards preview</h3><div class="bprev">';
+    for (var b = 0; b < boards; b++) {
+      var cs = w.items.slice(b * per, b * per + per);
+      h += '<div class="bpv"><div class="bpvh">Board ' + (b + 1) + '</div><div class="bpvg" style="--c:' + colsFor(per) + '">' + cs.map(function (it, k) { return '<span><img src="' + it.fu + '" alt=""><i>' + (b * per + k + 1) + '</i></span>'; }).join("") + '</div></div>';
+    }
+    return h + '</div>';
+  }
+  async function saveSale() {
+    var w = K.wiz, sb = X().sb;
+    if (!w.name.trim()) { toast("Name the sale."); return; }
+    var opens = etToISO(w.opens), closes = etToISO(w.closes);
+    if (!opens || !closes || Date.parse(closes) <= Date.parse(opens)) { toast("Check the open and close times: close must be after open."); return; }
+    if (!w.items.length) { toast("Add your card scans first."); return; }
+    w.busy = true; w.msg = "Creating the sale…"; renderWizard();
+    try {
+      var row = { name: w.name.trim(), format: w.format, price_a_cents: w.a, price_b_cents: w.b, price_c_cents: w.c, price_d_cents: w.d, price_full_cents: w.full, per_board: w.per, opens_at: opens, closes_at: closes, published: false, seller_id: w.seller_id || null, event_id: w.event_id || null };
+      var rs = await sb.from("sales").insert(row).select().single(); if (rs.error) throw rs.error;
+      var sale = rs.data, nb = Math.ceil(w.items.length / w.per), brows = [];
+      for (var b = 1; b <= nb; b++) brows.push({ sale_id: sale.id, num: b });
+      var rb = await sb.from("boards").insert(brows).select(); if (rb.error) throw rb.error;
+      var boardId = {}; (rb.data || []).forEach(function (x) { boardId[x.num] = x.id; });
+      // upload scans, three at a time
+      var paths = new Array(w.items.length), next = 0, done = 0, total = w.items.length;
+      async function worker() {
+        while (next < total) {
+          var k = next++, it = w.items[k];
+          paths[k] = { front: await X().uploadPhoto(it.front), back: it.back ? await X().uploadPhoto(it.back) : "" };
+          done++; var mm = el("wz-msg"); if (mm) mm.textContent = "Uploading scans: " + done + " of " + total + "…";
+        }
+      }
+      await Promise.all([worker(), worker(), worker()]);
+      var cards = w.items.map(function (it, k) { return { sale_id: sale.id, board_id: boardId[Math.floor(k / w.per) + 1], spot: (k % w.per) + 1, num: k + 1, front_path: paths[k].front, back_path: paths[k].back }; });
+      for (var i = 0; i < cards.length; i += 200) { var rc = await sb.from("sale_cards").insert(cards.slice(i, i + 200)); if (rc.error) throw rc.error; }
+      if (w.publish) await sb.from("sales").update({ published: true }).eq("id", sale.id);
+      try { localStorage.setItem("bk-sale-defaults", JSON.stringify({ format: w.format, price_a_cents: w.a, price_b_cents: w.b, price_c_cents: w.c, price_d_cents: w.d, price_full_cents: w.full, per_board: w.per, seller_id: w.seller_id, pairs: w.pairs })); } catch (e) {}
+      toast((w.publish ? "Published " : "Saved ") + sale.name + ": " + cards.length + " card" + (cards.length === 1 ? "" : "s") + " on " + nb + " board" + (nb === 1 ? "" : "s") + ".");
+      K.view = "sale"; K.saleId = sale.id; K.wiz = null; await loadSales(); await loadSaleDetail(); renderSale();
+    } catch (e) { w.busy = false; w.msg = "Couldn’t save: " + (e.message || e); renderWizard(); }
+  }
+
+  /* ---------- one sale ---------- */
+  async function loadSaleDetail() { var r = await X().sb.rpc("admin_sale_detail", { p_sale: K.saleId }); K.detail = r.data || []; }
+  function saleRow() { return K.sales.find(function (s) { return s.id === K.saleId; }); }
+  function renderSale() {
+    var s = saleRow(), m = main(); if (!s || !m) return;
+    var st = stateOf(s), per = s.per_board, boards = {};
+    K.detail.forEach(function (c) { (boards[c.post] = boards[c.post] || []).push(c); });
+    var claimed = K.detail.filter(function (c) { return c.claims.some(function (k) { return k.leading; }) || c.status === "won"; }).length;
+    m.innerHTML = '<section class="panel bkp"><div class="row2"><button class="btn ghost sm" data-bk="list">← Stack sales</button><span class="chip ' + STATE[st][1] + '">' + STATE[st][0] + '</span></div>'
+      + '<div class="row2"><div><h2>' + esc(s.name) + '</h2><p class="note">' + prices(s) + ' · ' + K.detail.length + ' cards · ' + Object.keys(boards).length + ' board' + (Object.keys(boards).length === 1 ? '' : 's') + ' of ' + per + ' · ' + claimed + ' claimed</p><p class="note">Opens ' + esc(etLabel(s.opens_at)) + ' · closes ' + esc(etLabel(s.closes_at)) + '</p></div>'
+      + '<div class="acts1">' + (s.published ? (st !== "closed" ? '<button class="btn sm" data-bk="unpublish">Unpublish</button>' : '') : '<button class="btn sm primary" data-bk="publish">Publish</button>')
+      + '<button class="btn sm" data-bk="edit-sale">Edit</button><button class="btn sm" data-bk="boardimgs">Download board images</button>' + (st === "open" ? '<button class="btn sm danger" data-bk="close-now">Close now</button>' : '') + (!s.published ? '<button class="btn sm danger" data-bk="del-sale">Delete</button>' : '') + '</div></div>'
+      + '<div id="saleedit"></div></section>'
+      + '<div class="salemgr"><section class="panel bkp"><h3>Boards</h3>' + Object.keys(boards).sort(function (a, b) { return a - b; }).map(function (bn) {
+        return '<div class="mboard"><div class="bpvh">Board ' + bn + '</div><div class="bpvg" style="--c:' + colsFor(per) + '">' + boards[bn].map(function (c) {
+          var lead = c.claims.find(function (k) { return k.leading; }), tag = c.status === "won" ? (c.win_letter + " " + (c.winner || "")) : c.status === "archive" ? "leftover" : c.status === "archive_sold" ? "sold (leftover)" : lead ? lead.letter + " @" + lead.handle : "open";
+          return '<button class="mcell' + (K.pick === c.card_id ? ' on' : '') + (c.status === "won" || lead ? ' taken' : '') + '" data-bk="pick" data-id="' + c.card_id + '">' + (c.front ? '<img src="' + esc(X().imgUrl(c.front)) + '" alt="" loading="lazy">' : '') + '<i>' + c.num + '</i><em>' + esc(tag) + '</em></button>';
+        }).join("") + '</div></div>';
+      }).join("") + '</section><section class="panel bkp" id="cardpanel">' + cardPanelHTML(s) + '</section></div>';
+  }
+  function cardPanelHTML(s) {
+    var c = K.detail.find(function (x) { return x.card_id === K.pick; });
+    if (!c) return '<h3>Claims by card</h3><p class="note">Tap a card to see every claim on it, ranked (letter first, then the earliest confirm), and to edit its searchable details and storage location.</p>';
+    var st = stateOf(s);
+    return '<div class="row2"><h3>Card #' + c.num + ' · board ' + c.post + '</h3><button class="btn ghost sm" data-bk="unpick">✕</button></div>'
+      + '<div class="cpimgs">' + (c.front ? '<img src="' + esc(X().imgUrl(c.front)) + '" alt="front">' : '') + (c.back ? '<img src="' + esc(X().imgUrl(c.back)) + '" alt="back">' : '') + '</div>'
+      + '<p class="note">' + (c.status === "won" ? 'Won by <b>' + esc(c.winner) + '</b> with ' + esc(c.win_letter) + ' for ' + money(c.win_cents) : c.status === "archive" ? 'Leftover in the archive at ' + money(c.archive_cents) : c.status === "archive_sold" ? 'Sold from the archive to ' + esc(c.winner) : 'Open') + '</p>'
+      + '<h4>Claims</h4>' + (c.claims.length ? '<ol class="claimlist">' + c.claims.map(function (k) { return '<li class="' + (k.leading ? 'lead' : '') + '"><b>' + k.letter + '</b> @' + esc(k.handle) + (k.spot ? ' (' + esc(k.spot) + ')' : '') + ' <small>' + new Date(k.confirmed_at).toLocaleString() + ' · ' + esc(k.status) + (k.leading ? ' · leading' : '') + '</small></li>'; }).join("") + '</ol>' : '<p class="note">No claims.</p>')
+      + '<h4>Details</h4><div class="fields1"><label class="field">Title (what buyers search for)<input id="cp-title" value="' + esc(c.title) + '" placeholder="e.g. 1983 Topps Nolan Ryan"></label><label class="field">More details (player, year, set, card type)<input id="cp-details" value="' + esc(c.details) + '"></label><label class="field">Storage location (only you see this)<input id="cp-loc" value="' + esc(c.location) + '" placeholder="Box 1, Stack A, Tab 12"></label><button class="btn sm" data-bk="save-card">Save details</button></div>'
+      + (st === "closed" && (c.status === "archive") ? '<h4>Late claim</h4><p class="note">Add a claim by hand for this card (nobody won it).</p><div class="toolbar"><select id="lc-user"><option value="">Choose a buyer…</option>' + K.buyers.map(function (b) { return '<option value="' + b.user_id + '">' + esc((b.spot ? b.spot + " · " : "") + b.handle) + '</option>'; }).join("") + '</select><select id="lc-letter">' + (s.format === "full" ? '<option value="F">Full</option>' : ["A", "B", "C", "D"].map(function (l) { return '<option>' + l + '</option>'; }).join("")) + '</select><button class="btn sm primary" data-bk="late-claim">Add late claim</button></div>' : '');
+  }
+  function editSaleHTML(s) {
+    return '<div class="wzgrid editbox"><label class="field wide">Sale name<input id="es-name" value="' + esc(s.name) + '"></label>'
+      + (s.format === "split" ? ["a", "b", "c", "d"].map(function (l) { return '<label class="field">' + l.toUpperCase() + ' price<input id="es-' + l + '" value="' + dollars(s["price_" + l + "_cents"]) + '"></label>'; }).join("") : '<label class="field">Price per card<input id="es-full" value="' + dollars(s.price_full_cents) + '"></label>')
+      + '<label class="field">Claims open (ET)<input type="datetime-local" id="es-opens" value="' + isoToET(s.opens_at) + '"></label><label class="field">Claims close (ET)<input type="datetime-local" id="es-closes" value="' + isoToET(s.closes_at) + '"></label>'
+      + '<div class="acts wide"><button class="btn ghost sm" data-bk="edit-cancel">Cancel</button><button class="btn sm primary" data-bk="edit-save">Save changes</button></div><p class="note wide">Changing a letter price affects new claims; claims already made keep the price they were made at.</p></div>';
+  }
+  async function boardImages() {
+    var s = saleRow(), per = s.per_board, c = colsFor(per), boards = {};
+    K.detail.forEach(function (x) { (boards[x.post] = boards[x.post] || []).push(x); });
+    var nums = Object.keys(boards).sort(function (a, b) { return a - b; });
+    toast("Making " + nums.length + " board image" + (nums.length === 1 ? "" : "s") + "…");
+    for (var i = 0; i < nums.length; i++) {
+      var cards = boards[nums[i]], cw = 315, ch = 440, gap = 18, pad = 40, head = 90, rows = Math.ceil(per / c);
+      var cv = document.createElement("canvas"); cv.width = pad * 2 + c * cw + (c - 1) * gap; cv.height = head + pad + rows * ch + (rows - 1) * gap + 70;
+      var x = cv.getContext("2d"); x.fillStyle = "#0b0c11"; x.fillRect(0, 0, cv.width, cv.height);
+      x.fillStyle = "#e3b95b"; x.font = "bold 40px Arial"; x.fillText(s.name + " · Board " + nums[i], pad, 60);
+      for (var k = 0; k < cards.length; k++) {
+        var cx = pad + (k % c) * (cw + gap), cy = head + Math.floor(k / c) * (ch + gap);
+        x.fillStyle = "#1a1d27"; x.fillRect(cx, cy, cw, ch);
+        if (cards[k].front) { try { var im = new Image(); im.crossOrigin = "anonymous"; im.src = X().imgUrl(cards[k].front); await im.decode(); var sc = Math.min(cw / im.naturalWidth, ch / im.naturalHeight), iw = im.naturalWidth * sc, ih = im.naturalHeight * sc; x.drawImage(im, cx + (cw - iw) / 2, cy + (ch - ih) / 2, iw, ih); } catch (e) {} }
+        x.fillStyle = "rgba(7,8,12,.85)"; x.fillRect(cx + 10, cy + 10, 70, 56); x.fillStyle = "#fff"; x.font = "bold 40px Arial"; x.textAlign = "center"; x.fillText(String(cards[k].num), cx + 45, cy + 52); x.textAlign = "left";
+      }
+      x.fillStyle = "#9a9789"; x.font = "26px Arial"; x.fillText("Claim on " + location.host + " · A " + money(s.price_a_cents) + "  B " + money(s.price_b_cents) + "  C " + money(s.price_c_cents) + "  D " + money(s.price_d_cents), pad, cv.height - 28);
+      var blob = await new Promise(function (r) { cv.toBlob(r, "image/png"); }), a = document.createElement("a");
+      a.href = URL.createObjectURL(blob); a.download = s.name.replace(/[^a-z0-9]+/gi, "-") + "-board-" + nums[i] + ".png"; document.body.appendChild(a); a.click(); a.remove();
+      await new Promise(function (r) { setTimeout(r, 400); });
+    }
+  }
+
+  /* ---------- stacks dashboard ---------- */
+  async function loadStacks() { var r = await X().sb.rpc("admin_stacks"); K.stacks = r.data || []; if (r.error) toast(r.error.message); }
+  var FILTERS = [["all", "All"], ["unpaid", "Unpaid"], ["drafts", "Invoices to send"], ["paid", "Paid"], ["ship", "Requesting shipping"], ["ready", "Ready to ship"], ["open", "Building"]];
+  function inFilter(s, f) {
+    if (f === "unpaid") return s.owed_cents > 0; if (f === "drafts") return s.drafts > 0; if (f === "paid") return s.paid > 0 && !s.sent && !s.drafts;
+    if (f === "ship") return s.status === "ship_requested"; if (f === "ready") return s.status === "ready" || s.status === "ship_requested"; if (f === "open") return s.status === "open";
+    return s.status !== "closed";
+  }
+  function renderStacks() {
+    if (K.stackId) return renderStack();
+    if (K.drafts) return renderDrafts();
+    var m = main(); if (!m || window.BBAdmin.A.tab !== "stacks") return;
+    var list = K.stacks.filter(function (s) { return inFilter(s, K.filter); }), sum = { claimed: 0, paid: 0, owed: 0 }, drafts = K.stacks.reduce(function (t, s) { return t + s.drafts; }, 0);
+    K.stacks.filter(function (s) { return s.status !== "closed"; }).forEach(function (s) { sum.claimed += s.total_cents; sum.paid += s.paid_cents; sum.owed += s.owed_cents; });
+    m.innerHTML = '<section class="panel bkp"><div class="row2"><h2>Stacks</h2><div class="acts1"><button class="btn sm' + (drafts ? ' primary' : '') + '" data-bk="drafts"' + (drafts ? '' : ' disabled') + '>Review & send ' + drafts + ' invoice' + (drafts === 1 ? '' : 's') + '</button><button class="btn sm" data-bk="packing">Packing list</button><button class="btn sm" data-bk="csv">Export CSV</button></div></div>'
+      + '<div class="boxstats"><span><b>' + money(sum.claimed) + '</b> claimed</span><span><b>' + money(sum.paid) + '</b> paid</span><span><b>' + money(sum.owed) + '</b> owed</span><span><b>' + K.stacks.filter(function (s) { return s.status === "ship_requested"; }).length + '</b> requesting shipping</span></div>'
+      + '<div class="toolbar" style="margin:12px 0">' + FILTERS.map(function (f) { return '<button class="btn sm' + (K.filter === f[0] ? ' primary' : '') + '" data-bk="sfilter" data-f="' + f[0] + '">' + f[1] + '</button>'; }).join("") + '</div>'
+      + (list.length ? '<div class="bktable"><table><thead><tr><th>Stack #</th><th>Username</th><th class="r">Cards</th><th class="r">Total</th><th>Invoice sent</th><th>Paid</th><th>Requesting shipping</th><th class="r">Owed</th><th></th></tr></thead><tbody>'
+        + list.map(function (s) { return '<tr><td><b class="mono">' + esc(s.code || "—") + '</b></td><td>' + esc(s.handle || "") + (s.is_vip ? ' <span class="chip acc">★ VIP</span>' : '') + (s.x_handle ? '<br><small class="note">@' + esc(s.x_handle) + '</small>' : '') + (s.blocked ? ' <span class="chip bad">blocked</span>' : '') + '</td><td class="r">' + s.cards + '</td><td class="r mono">' + money(s.total_cents) + '</td>'
+          + '<td>' + (s.sent || s.paid ? '✓' : s.drafts ? '<span class="chip warn">draft</span>' : '—') + '</td><td>' + (s.owed_cents ? '<span class="chip bad">' + money(s.owed_cents) + ' due</span>' : s.paid ? '<span class="chip ok">Paid</span>' : '—') + '</td><td>' + (s.status === "ship_requested" ? '<span class="chip acc">Yes</span>' : s.status === "ready" ? '<span class="chip">Ready</span>' : s.status === "shipped" ? 'Shipped' : '—') + '</td>'
+          + '<td class="r mono">' + money(s.owed_cents) + '</td><td class="acts1"><button class="btn sm" data-bk="stack" data-id="' + s.stack_id + '">View</button>' + (s.sent ? '<button class="btn sm primary" data-bk="stack-paid" data-id="' + s.stack_id + '">Mark paid</button>' : '') + '</td></tr>'; }).join("") + '</tbody></table></div>' : '<p class="empty">No stacks here.</p>')
+      + '</section>';
+  }
+  async function renderStack() {
+    var m = main(); if (!m) return;
+    var r = await X().sb.rpc("admin_stack_detail", { p_stack: K.stackId }); K.stack = r.data; var d = K.stack; if (!d) return;
+    var st = d.stack, p = d.profile || {};
+    m.innerHTML = '<section class="panel bkp"><div class="row2"><button class="btn ghost sm" data-bk="stacks-back">← All stacks</button><span class="chip">' + esc(st.status) + '</span></div>'
+      + '<div class="row2"><div><h2>Stack ' + esc(st.code) + ' · ' + esc(p.handle || "") + (p.is_vip ? ' <span class="chip acc">★ VIP</span>' : '') + '</h2><p class="note">' + esc(p.email || "") + (p.x_handle ? ' · @' + esc(p.x_handle) : '') + ' · total <b>' + money(d.total_cents) + '</b> · ' + st.sales_done + ' sale' + (st.sales_done === 1 ? '' : 's') + (st.imported ? ' · imported from X' : '') + '</p>'
+      + '<p class="note">Ship to: ' + (p.ship_address ? esc(p.ship_name) + ', ' + esc(p.ship_address) : '<i>no address yet</i>') + '</p></div>'
+      + '<div class="acts1"><button class="btn sm" data-bk="make-inv">Make invoice now</button>' + (st.deposit_status === "owed" ? '<button class="btn sm" data-bk="dep-paid">Deposit paid</button>' : '') + '<button class="btn sm" data-bk="shipped">Mark shipped</button><button class="btn sm danger" data-bk="forfeit">Stack ditcher…</button></div></div>'
+      + '<p class="note">Deposit: <b>' + esc(st.deposit_status) + '</b>' + (st.deposit_cents ? ' (' + money(st.deposit_cents) + ')' : '') + '</p>'
+      + '<h3>Invoices</h3>' + (d.invoices.length ? d.invoices.map(invEditHTML).join("") : '<p class="note">No invoices yet.</p>')
+      + '<h3>Cards (' + d.cards.length + ')</h3>' + (d.cards.length ? '<div class="bktable"><table><thead><tr><th>Sale</th><th>Board</th><th>#</th><th>Letter</th><th class="r">Price</th><th>Location</th></tr></thead><tbody>' + d.cards.map(function (c) { return '<tr><td>' + esc(c.sale) + '</td><td>' + c.post + '</td><td>' + c.num + '</td><td>' + esc(c.letter) + '</td><td class="r mono">' + money(c.cents) + '</td><td class="note">' + esc(c.location || "") + '</td></tr>'; }).join("") + '</tbody></table></div>' : '<p class="note">No won cards yet.</p>')
+      + (d.items.length ? '<h3>From X</h3><ul>' + d.items.map(function (i) { return '<li>' + esc(i.label) + ' · ' + money(i.cents) + '</li>'; }).join("") + '</ul>' : '')
+      + (d.claims.length ? '<h3>Live claims</h3><ul>' + d.claims.map(function (k) { return '<li>' + esc(k.sale) + ' · board ' + k.post + ' #' + k.num + ' · ' + k.letter + ' ' + money(k.cents) + ' · <b>' + k.state + '</b></li>'; }).join("") + '</ul>' : '')
+      + '</section>';
+  }
+  function invTotal(i) { return Math.max(0, i.cards_cents + i.deposit_cents - i.credit_cents + i.shipping_cents + (i.adjust_cents || 0)); }
+  function invEditHTML(i) {
+    var st = { draft: "warn", sent: "bad", paid: "ok", void: "" }[i.status];
+    return '<div class="invbox" data-inv="' + i.id + '"><div class="row2"><b>' + esc(i.number) + ' <span class="chip ' + st + '">' + (i.status === "sent" ? "sent · unpaid" : i.status) + '</span></b><span class="mono">' + money(i.total_cents) + '</span></div>'
+      + '<p class="note">Cards ' + money(i.cards_cents) + (i.deposit_cents ? ' + deposit ' + money(i.deposit_cents) : '') + (i.credit_cents ? ' − deposit credit ' + money(i.credit_cents) : '') + (i.shipping_cents ? ' + shipping ' + money(i.shipping_cents) : '') + ' · ' + (i.cards || []).length + ' line' + ((i.cards || []).length === 1 ? '' : 's') + (i.due_at && i.status === "sent" ? ' · due ' + new Date(i.due_at).toLocaleDateString() : '') + '</p>'
+      + (i.status === "draft" || i.status === "sent" ? '<div class="toolbar"><label class="field">Adjustment ($, + or −)<input class="inv-adj" value="' + ((i.adjust_cents || 0) / 100).toFixed(2) + '"></label><label class="field" style="flex:2">Note on the invoice<input class="inv-note" value="' + esc(i.note || "") + '"></label><button class="btn sm" data-bk="inv-save" data-id="' + i.id + '">Save</button></div>' : '')
+      + '<div class="acts1">' + (i.status === "draft" ? '<button class="btn sm primary" data-bk="inv-send" data-id="' + i.id + '">Send</button>' : '') + (i.status === "sent" || i.status === "draft" ? '<button class="btn sm" data-bk="inv-paid" data-id="' + i.id + '">Mark paid</button><button class="btn sm ghost" data-bk="inv-void" data-id="' + i.id + '">Void</button>' : '')
+      + '<button class="btn sm ghost" data-bk="inv-email" data-id="' + i.id + '">Email it</button><button class="btn sm ghost" data-bk="inv-copy" data-id="' + i.id + '">Copy text</button></div></div>';
+  }
+  function invText(i, p, code) {
+    var pay = (X().A.settings.pay || {}), lines = (i.cards || []).map(function (c) { return (c.post ? "Board " + c.post + " #" + c.num + " " + (c.letter || "") + (c.sale ? " (" + c.sale + ")" : "") : c.title) + "  " + money(c.cents); });
+    return "Hi " + (p.handle || "") + "! Here’s your " + (X().A.settings.brick_name || "Brick Builder") + " invoice " + i.number + " for stack " + code + ".\n\n" + lines.join("\n")
+      + "\n\nCards: " + money(i.cards_cents) + (i.deposit_cents ? "\nShipping & handling deposit: " + money(i.deposit_cents) : "") + (i.credit_cents ? "\nDeposit credited back: -" + money(i.credit_cents) : "") + (i.shipping_cents ? "\nShipping: " + money(i.shipping_cents) : "") + (i.adjust_cents ? "\nAdjustment: " + money(i.adjust_cents) : "")
+      + "\nTotal: " + money(i.total_cents) + (i.note ? "\n\n" + i.note : "") + "\n\nPay with " + [pay.venmo ? "Venmo @" + String(pay.venmo).replace(/^@/, "") : "", pay.zelle ? "Zelle " + pay.zelle : "", pay.cashapp ? "Cash App $" + String(pay.cashapp).replace(/^\$/, "") : ""].filter(Boolean).join(", ")
+      + " and put " + code + " in the payment note. Please pay within " + (X().A.settings.pay_window_days || 7) + " days.\n";
+  }
+  function renderDrafts() {
+    var m = main(); if (!m) return;
+    var list = K.drafts;
+    m.innerHTML = '<section class="panel bkp"><div class="row2"><button class="btn ghost sm" data-bk="stacks-back">← All stacks</button><h2>Review invoices (' + list.length + ')</h2></div><p class="note">Check and edit each invoice, then send them all. Buyers see them in their account (and you can email each one).</p>'
+      + list.map(function (i) { var s = K.stacks.find(function (x) { return x.stack_id === i.stack_id; }) || {}; return '<div class="draftrow"><b class="mono">' + esc(s.code || "") + '</b> ' + esc(s.handle || "") + invEditHTML(i) + '</div>'; }).join("")
+      + '<div class="acts"><span></span><button class="btn primary big" data-bk="send-all"' + (list.length ? '' : ' disabled') + '>Send all ' + list.length + '</button></div></section>';
+  }
+  async function packingList() {
+    var rows = K.stacks.filter(function (s) { return s.status === "ready" || s.status === "ship_requested" || (s.status === "open" && s.cards > 0); }).sort(function (a, b) { return NAT(a.code || "", b.code || ""); });
+    var details = await Promise.all(rows.map(function (s) { return X().sb.rpc("admin_stack_detail", { p_stack: s.stack_id }).then(function (r) { return r.data; }); }));
+    var w = window.open("", "_blank"); if (!w) { toast("Allow pop-ups to print the packing list."); return; }
+    w.document.write('<!doctype html><html><head><meta charset="utf-8"><title>Packing list</title><style>body{font:13px system-ui,sans-serif;margin:24px;color:#111}h1{font-size:20px}.st{border-top:2px solid #111;padding:10px 0;page-break-inside:avoid}.st h2{font-size:17px;margin:0 0 4px}.addr{color:#444;margin:0 0 6px}.cards{columns:3;font-family:monospace}.tag{font-size:11px;border:1px solid #999;border-radius:4px;padding:1px 5px;margin-left:6px}</style></head><body><h1>Packing list · ' + new Date().toLocaleDateString() + ' · sorted by stacking spot</h1>'
+      + details.map(function (d, k) { var s = rows[k], byPost = {}; (d.cards || []).forEach(function (c) { var key = c.sale + " · board " + c.post; (byPost[key] = byPost[key] || []).push("#" + c.num + (c.location ? " [" + c.location + "]" : "")); });
+        return '<div class="st"><h2>' + esc(s.code) + ' · ' + esc(s.handle || "") + (s.is_vip ? '<span class="tag">VIP</span>' : '') + (s.status === "ship_requested" ? '<span class="tag">ship requested</span>' : '') + '</h2><p class="addr">' + esc(s.ship_name || "") + ' ' + esc(s.ship_address || "(no address)") + ' · ' + s.cards + ' cards · ' + money(s.total_cents) + (s.owed_cents ? ' · OWES ' + money(s.owed_cents) : '') + '</p><div class="cards">' + Object.keys(byPost).map(function (kk) { return '<div><b>' + esc(kk) + ':</b> ' + esc(byPost[kk].join(", ")) + '</div>'; }).join("") + (d.items || []).map(function (i) { return '<div>' + esc(i.label) + '</div>'; }).join("") + '</div></div>'; }).join("")
+      + '<script>window.onload=function(){window.print()}<\/script></body></html>');
+    w.document.close();
+  }
+  async function stacksCSV() {
+    var rows = K.stacks.filter(function (s) { return s.status !== "closed"; });
+    var details = await Promise.all(rows.map(function (s) { return X().sb.rpc("admin_stack_detail", { p_stack: s.stack_id }).then(function (r) { return r.data; }); }));
+    var cell = function (v) { v = v == null ? "" : String(v); if (/^[=+\-@]/.test(v)) v = "'" + v; return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
+    var lines = [["stack", "username", "x_handle", "email", "gold_star_vip", "status", "cards", "cards_by_listing", "total", "paid", "owed", "deposit", "ship_name", "ship_address", "shipping_method"].join(",")];
+    rows.forEach(function (s, k) { var d = details[k] || {}, by = {}; (d.cards || []).forEach(function (c) { var key = c.sale + " b" + c.post; (by[key] = by[key] || []).push(c.num); });
+      lines.push([s.code, s.handle, s.x_handle, s.email, s.is_vip ? "yes" : "no", s.status, s.cards, Object.keys(by).map(function (kk) { return kk + ": " + by[kk].join(" "); }).join("; "), dollars(s.total_cents), dollars(s.paid_cents), dollars(s.owed_cents), s.deposit_status, s.ship_name, s.ship_address, s.total_cents >= ((X().A.settings.free_ship_cents) || 7500) ? "free shipping" : "standard"].map(cell).join(",")); });
+    var a = document.createElement("a"); a.href = URL.createObjectURL(new Blob(["﻿" + lines.join("\r\n")], { type: "text/csv" })); a.download = "stacks-" + new Date().toISOString().slice(0, 10) + ".csv"; document.body.appendChild(a); a.click(); a.remove();
+  }
+
+  /* ---------- buyers ---------- */
+  async function loadBuyers() {
+    var sb = X().sb, r = await Promise.all([sb.rpc("admin_buyers"), sb.from("feedback").select("*").order("created_at", { ascending: false }).limit(200), sb.from("imported_stacks").select("*").order("created_at", { ascending: false }).limit(500)]);
+    K.buyers = r[0].data || []; K.feedback = r[1].data || []; K.imports = r[2].data || [];
+  }
+  function renderBuyers() {
+    var m = main(); if (!m || window.BBAdmin.A.tab !== "buyers") return;
+    var vips = K.buyers.filter(function (b) { return b.is_vip; }), def = X().A.settings.vip_limit_cents || 20000;
+    m.innerHTML = '<section class="panel bkp"><div class="row2"><h2>Buyers (' + K.buyers.length + ')</h2><span class="note">' + vips.length + ' gold star VIP' + (vips.length === 1 ? '' : 's') + '</span></div>'
+      + (K.buyers.length ? '<div class="bktable"><table><thead><tr><th>Spot</th><th>Buyer</th><th>★ VIP</th><th class="r">Credit limit</th><th class="r">Using</th><th class="r">Unpaid</th><th class="r">Paid stacks</th><th>Blocked</th></tr></thead><tbody>'
+        + K.buyers.map(function (b) { return '<tr data-user="' + b.user_id + '"><td class="mono">' + esc(b.spot || "—") + '</td><td><b>' + esc(b.handle) + '</b>' + (b.x_handle ? ' <small class="note">@' + esc(b.x_handle) + '</small>' : '') + '<br><small class="note">' + esc(b.email) + '</small></td>'
+          + '<td><input type="checkbox" class="bvip"' + (b.is_vip ? ' checked' : '') + ' aria-label="Gold star VIP"></td><td class="r"><input class="blim" value="' + dollars(b.vip_limit_cents != null ? b.vip_limit_cents : def) + '" style="width:80px"' + (b.is_vip ? '' : ' disabled') + '></td><td class="r mono">' + (b.is_vip ? money(b.exposure_cents) : '—') + '</td><td class="r mono">' + money(b.unpaid_cents) + '</td><td class="r">' + b.paid_stacks + '</td><td><input type="checkbox" class="bblock"' + (b.blocked ? ' checked' : '') + ' aria-label="Blocked"></td></tr>'; }).join("") + '</tbody></table></div>' : '<p class="empty">No buyers yet.</p>')
+      + '</section>'
+      + '<section class="panel bkp"><h2>Import open stacks from X</h2><p class="note">Paste rows from your tracker: <b>x_handle, spot, total</b>, then optionally the cards as <b>label=price; label=price</b>. When that buyer signs in with X, their open stack and running total are waiting (no deposit).</p>'
+      + '<textarea id="imp" rows="5" style="width:100%" placeholder="brickfan, A1, 42.50, 1983 Topps Nolan Ryan=5; 1990 Upper Deck=2"></textarea><div class="acts"><span class="note">' + K.imports.length + ' imported · ' + K.imports.filter(function (i) { return i.linked_user; }).length + ' signed in</span><button class="btn primary" data-bk="import">Import rows</button></div>'
+      + (K.imports.length ? '<details><summary class="note">Show imported stacks</summary><div class="bktable"><table><thead><tr><th>X handle</th><th>Spot</th><th class="r">Total</th><th>Status</th></tr></thead><tbody>' + K.imports.map(function (i) { return '<tr><td>@' + esc(i.x_handle) + '</td><td class="mono">' + esc(i.spot) + '</td><td class="r mono">' + money(i.total_cents) + '</td><td>' + (i.linked_user ? '<span class="chip ok">Signed in</span>' : '<span class="chip">Waiting</span>') + '</td></tr>'; }).join("") + '</tbody></table></div></details>' : '')
+      + '</section>'
+      + '<section class="panel bkp"><h2>Feedback (' + K.feedback.filter(function (f) { return !f.done; }).length + ' new)</h2>' + (K.feedback.length ? K.feedback.map(function (f) { return '<div class="fbrow' + (f.done ? ' done' : '') + '"><div><b>' + esc(f.handle || "buyer") + '</b> <small class="note">' + new Date(f.created_at).toLocaleString() + '</small><p>' + esc(f.message) + '</p></div><button class="btn sm" data-bk="fb-done" data-id="' + f.id + '">' + (f.done ? 'Reopen' : 'Done') + '</button></div>'; }).join("") : '<p class="note">No feedback yet.</p>') + '</section>';
+  }
+
+  /* ---------- settings ---------- */
+  function afterSettings(box) {
+    if (!box || box.querySelector("#bk-settings")) return;
+    var s = X().A.settings, sec = document.createElement("div");
+    sec.id = "bk-settings";
+    var num = function (k, label, money_) { return '<label class="field">' + label + '<input data-bs="' + k + '"' + (money_ ? ' data-money="1"' : '') + ' value="' + (money_ ? dollars(s[k]) : esc(s[k])) + '"></label>'; };
+    sec.innerHTML = '<section class="panel" style="display:flex;flex-direction:column;gap:12px;margin-bottom:16px"><h2>What buyers see</h2>'
+      + '<div class="modepick">' + [["brick", "Brick Builder", "Stack sales with A–D claims (Brick’s spec)."], ["bundles", "Bundle shop", "Buyers pick a bundle and fill it with cards."], ["both", "Let buyers choose", "The home page offers both."]].map(function (o) { return '<label class="modeopt' + (s.shop_mode === o[0] ? ' on' : '') + '"><input type="radio" name="shopmode" value="' + o[0] + '"' + (s.shop_mode === o[0] ? ' checked' : '') + '><b>' + o[1] + '</b><span class="note">' + o[2] + '</span></label>'; }).join("") + '</div></section>'
+      + '<section class="panel" style="display:flex;flex-direction:column;gap:12px;margin-bottom:16px"><h2>Brick Builder rules</h2><div class="cols">'
+      + '<label class="field">Site name<input data-bs="brick_name" value="' + esc(s.brick_name) + '"></label>' + num("deposit_cents", "Shipping deposit ($)", true) + num("free_ship_cents", "Free shipping at ($)", true) + num("pay_window_days", "Days to pay an invoice")
+      + num("vip_limit_cents", "Gold star VIP credit limit ($)", true) + num("vip_after_paid", "Paid stacks to earn VIP (0 = only by hand)") + num("countdown_seconds", "Claim countdown (seconds)") + num("spots_per_letter", "Stacking spots per letter (A1–A20…)")
+      + '<label class="field wide">Extra FAQ text<textarea data-bs="brick_faq" rows="3">' + esc(s.brick_faq || "") + '</textarea></label></div><p class="note">Payment handles (Venmo, Zelle, Cash App) come from the Payment section below.</p></section>'
+      + '<section class="panel" style="display:flex;flex-direction:column;gap:12px;margin-bottom:16px"><h2>Sellers and events</h2><p class="note">For multi-seller events like Hobby’s Christmas: each seller gets their own boards, A–D prices, stacks, invoices and packing lists. Choose the seller and event when you create a stack sale.</p>'
+      + '<div class="cols"><div><h3>Sellers</h3><ul class="plain">' + K.sellers.map(function (x) { return '<li>' + esc(x.name) + (x.handle ? ' <small class="note">@' + esc(x.handle) + '</small>' : '') + ' <button class="btn sm ghost" data-bk="del-seller" data-id="' + x.id + '">Remove</button></li>'; }).join("") + '</ul><div class="toolbar"><input id="ns-name" placeholder="Seller name"><input id="ns-handle" placeholder="X handle"><button class="btn sm" data-bk="add-seller">Add</button></div></div>'
+      + '<div><h3>Events</h3><ul class="plain">' + K.events.map(function (x) { return '<li>' + esc(x.name) + ' <small class="note">' + esc(x.tag || "") + '</small> <button class="btn sm ghost" data-bk="del-event" data-id="' + x.id + '">Remove</button></li>'; }).join("") + '</ul><div class="toolbar"><input id="ne-name" placeholder="Event name"><input id="ne-tag" placeholder="#HMAS26"><button class="btn sm" data-bk="add-event">Add</button></div></div></div></section>';
+    box.insertBefore(sec, box.firstChild);
+    if (!K.seLoaded) { K.seLoaded = true; loadSales().then(function () { var old = el("bk-settings"); if (old && (K.sellers.length || K.events.length)) { old.remove(); afterSettings(box); } }); }
+  }
+
+  /* ---------- events ---------- */
+  var timers = {};
+  document.addEventListener("click", async function (e) {
+    var t = e.target.closest("[data-bk]"); if (!t || t.disabled) return;
+    var a = t.getAttribute("data-bk"), id = t.getAttribute("data-id"), sb = X().sb;
+    if (a === "create") { newWizard(); K.view = "create"; renderWizard(); }
+    else if (a === "list") { K.view = "list"; K.wiz = null; K.pick = null; await loadSales(); renderSales(); }
+    else if (a === "dup") { newWizard(K.sales.find(function (s) { return s.id === id; })); K.view = "create"; renderWizard(); }
+    else if (a === "preset") { preset(+t.getAttribute("data-c")); renderWizard(); }
+    else if (a === "pick-folder") { el("bk-folder").click(); }
+    else if (a === "pick-files") { el("bk-files").click(); }
+    else if (a === "swap") { var it = K.wiz.items[+t.getAttribute("data-i")]; if (it.back) { var tmp = it.front; it.front = it.back; it.back = tmp; tmp = it.fu; it.fu = it.bu; it.bu = tmp; } renderWizard(); }
+    else if (a === "mv") { var i = +t.getAttribute("data-i"), j = i + (+t.getAttribute("data-d")), its = K.wiz.items; if (j >= 0 && j < its.length) { var x = its[i]; its[i] = its[j]; its[j] = x; } renderWizard(); }
+    else if (a === "rm") { K.wiz.items.splice(+t.getAttribute("data-i"), 1); renderWizard(); }
+    else if (a === "save-sale") saveSale();
+    else if (a === "open-sale") { K.saleId = id; K.view = "sale"; K.pick = null; await Promise.all([loadSaleDetail(), K.buyers.length ? null : loadBuyers()]); renderSale(); }
+    else if (a === "pick") { K.pick = id; var cp = el("cardpanel"); renderSale(); }
+    else if (a === "unpick") { K.pick = null; renderSale(); }
+    else if (a === "publish" || a === "unpublish") { await sb.from("sales").update({ published: a === "publish" }).eq("id", K.saleId); await loadSales(); renderSale(); toast(a === "publish" ? "Published. Claims open at the open time." : "Unpublished: buyers can’t see it."); }
+    else if (a === "close-now") {
+      if (t.getAttribute("data-armed") !== "1") { t.setAttribute("data-armed", "1"); t.textContent = "Confirm: close now"; return; }
+      await sb.from("sales").update({ closes_at: new Date().toISOString() }).eq("id", K.saleId); await sb.rpc("close_due_sales"); await loadSales(); await loadSaleDetail(); renderSale(); toast("Closed. Winners are set and draft invoices are ready in Stacks.");
+    }
+    else if (a === "del-sale") { if (t.getAttribute("data-armed") !== "1") { t.setAttribute("data-armed", "1"); t.textContent = "Confirm delete"; return; } await sb.from("sales").delete().eq("id", K.saleId); K.view = "list"; await loadSales(); renderSales(); }
+    else if (a === "edit-sale") { el("saleedit").innerHTML = editSaleHTML(saleRow()); }
+    else if (a === "edit-cancel") { el("saleedit").innerHTML = ""; }
+    else if (a === "edit-save") {
+      var s0 = saleRow(), patch = { name: el("es-name").value.trim() || s0.name, opens_at: etToISO(el("es-opens").value), closes_at: etToISO(el("es-closes").value) };
+      if (s0.format === "split") ["a", "b", "c", "d"].forEach(function (l) { patch["price_" + l + "_cents"] = X().toCents(el("es-" + l).value); }); else patch.price_full_cents = X().toCents(el("es-full").value);
+      if (!patch.opens_at || !patch.closes_at || Date.parse(patch.closes_at) <= Date.parse(patch.opens_at)) { toast("Close must be after open."); return; }
+      var ru = await sb.from("sales").update(patch).eq("id", K.saleId); if (ru.error) { toast(ru.error.message); return; } await loadSales(); renderSale(); toast("Saved.");
+    }
+    else if (a === "boardimgs") boardImages();
+    else if (a === "save-card") { var rc = await sb.from("sale_cards").update({ title: el("cp-title").value.trim(), details: el("cp-details").value.trim(), location: el("cp-loc").value.trim() }).eq("id", K.pick); toast(rc.error ? rc.error.message : "Saved."); await loadSaleDetail(); renderSale(); }
+    else if (a === "late-claim") { var u = el("lc-user").value; if (!u) { toast("Choose a buyer."); return; } var rl = await sb.rpc("admin_late_claim", { p_card: K.pick, p_user: u, p_letter: el("lc-letter").value }); toast(rl.error ? rl.error.message : "Late claim added. Make their invoice from Stacks."); await loadSaleDetail(); renderSale(); }
+    // stacks
+    else if (a === "sfilter") { K.filter = t.getAttribute("data-f"); renderStacks(); }
+    else if (a === "stack") { K.stackId = id; renderStack(); }
+    else if (a === "stacks-back") { K.stackId = null; K.drafts = null; await loadStacks(); renderStacks(); }
+    else if (a === "stack-paid") { var ri = await sb.from("invoices").select("id").eq("stack_id", id).eq("status", "sent"); for (var q = 0; q < (ri.data || []).length; q++) await sb.rpc("admin_mark_invoice_paid", { p_id: ri.data[q].id }); toast("Marked paid."); await loadStacks(); renderStacks(); }
+    else if (a === "drafts") { var rd = await sb.from("invoices").select("*").eq("status", "draft").order("created_at"); K.drafts = rd.data || []; renderDrafts(); }
+    else if (a === "send-all") { var rsa = await sb.rpc("admin_send_invoices", { p_ids: K.drafts.map(function (i) { return i.id; }) }); toast(rsa.error ? rsa.error.message : "Sent " + rsa.data + " invoices. Buyers see them in their account."); K.drafts = null; await loadStacks(); renderStacks(); }
+    else if (a === "inv-save") {
+      var box = t.closest(".invbox"), inv = findInv(id); if (!inv) return;
+      inv.adjust_cents = Math.round(parseFloat(box.querySelector(".inv-adj").value || "0") * 100) || 0; inv.note = box.querySelector(".inv-note").value; inv.total_cents = invTotal(inv);
+      var rv = await sb.from("invoices").update({ adjust_cents: inv.adjust_cents, note: inv.note, total_cents: inv.total_cents }).eq("id", id); toast(rv.error ? rv.error.message : "Invoice updated: " + money(inv.total_cents)); refreshInvView();
+    }
+    else if (a === "inv-send") { await sb.rpc("admin_send_invoices", { p_ids: [id] }); toast("Sent."); refreshInvView(); }
+    else if (a === "inv-paid") { await sb.rpc("admin_mark_invoice_paid", { p_id: id }); toast("Marked paid."); refreshInvView(); }
+    else if (a === "inv-void") { await sb.from("invoices").update({ status: "void" }).eq("id", id); toast("Voided."); refreshInvView(); }
+    else if (a === "inv-email" || a === "inv-copy") {
+      var iv = findInv(id), d = K.stack, prof = d && d.profile, srow = K.stacks.find(function (x) { return iv && x.stack_id === iv.stack_id; }) || {};
+      var pr = prof || { handle: srow.handle, email: srow.email, invoice_email: srow.email }, txt = invText(iv, pr, (d && d.stack.code) || srow.code || "");
+      if (a === "inv-copy") { try { await navigator.clipboard.writeText(txt); toast("Invoice text copied."); } catch (er) { toast("Couldn’t copy."); } }
+      else location.href = "mailto:" + encodeURIComponent(pr.invoice_email || pr.email || "") + "?subject=" + encodeURIComponent("Invoice " + iv.number) + "&body=" + encodeURIComponent(txt);
+    }
+    else if (a === "make-inv") { var rm = await sb.rpc("admin_make_invoice", { p_stack: K.stackId }); toast(rm.error ? rm.error.message : rm.data ? "Draft invoice made." : "Nothing new to invoice."); renderStack(); }
+    else if (a === "dep-paid") { await sb.from("stacks").update({ deposit_status: "paid" }).eq("id", K.stackId); toast("Deposit marked paid."); renderStack(); }
+    else if (a === "shipped") { await sb.from("stacks").update({ status: "shipped", shipped_at: new Date().toISOString() }).eq("id", K.stackId); toast("Marked shipped."); renderStack(); }
+    else if (a === "forfeit") {
+      if (t.getAttribute("data-armed") !== "1") { t.setAttribute("data-armed", "1"); t.textContent = "Confirm: forfeit + block"; toast("Forfeit: unpaid invoices are voided, the deposit is kept, cards go back to the archive, and the buyer is blocked."); return; }
+      var rf = await sb.rpc("admin_forfeit_stack", { p_stack: K.stackId, p_block: true }); toast(rf.error ? rf.error.message : "Stack forfeited; buyer blocked."); K.stackId = null; await loadStacks(); renderStacks();
+    }
+    else if (a === "packing") packingList();
+    else if (a === "csv") stacksCSV();
+    // buyers
+    else if (a === "import") {
+      var rows = (el("imp").value || "").split(/\r?\n/).map(function (l) { return l.trim(); }).filter(Boolean).filter(function (l) { return !/^x_?handle/i.test(l); }).map(function (l) {
+        var parts = l.split(/[,\t]/), h = (parts[0] || "").trim().replace(/^@/, "").toLowerCase(), spot = (parts[1] || "").trim().toUpperCase(), tot = Math.round(parseFloat((parts[2] || "0").replace(/[^0-9.]/g, "")) * 100) || 0;
+        var cards = parts.slice(3).join(",").split(";").map(function (c) { var kv = c.split("="); return kv[0] && kv[0].trim() ? { label: kv[0].trim(), cents: Math.round(parseFloat((kv[1] || "0").replace(/[^0-9.]/g, "")) * 100) || 0 } : null; }).filter(Boolean);
+        return h ? { x_handle: h, spot: spot, total_cents: tot || cards.reduce(function (s, c) { return s + c.cents; }, 0), cards: cards } : null;
+      }).filter(Boolean);
+      if (!rows.length) { toast("Paste at least one row."); return; }
+      var rim = await sb.from("imported_stacks").insert(rows); toast(rim.error ? rim.error.message : "Imported " + rows.length + " stacks."); await loadBuyers(); renderBuyers();
+    }
+    else if (a === "fb-done") { var f = K.feedback.find(function (x) { return x.id === id; }); await sb.from("feedback").update({ done: !f.done }).eq("id", id); await loadBuyers(); renderBuyers(); }
+    else if (a === "add-seller") { var nm = el("ns-name").value.trim(); if (!nm) return; await sb.from("sellers").insert({ name: nm, handle: el("ns-handle").value.trim().replace(/^@/, "") }); await loadSales(); var b1 = el("bk-settings"); if (b1) { b1.remove(); afterSettings(main()); } }
+    else if (a === "del-seller" || a === "del-event") { await sb.from(a === "del-seller" ? "sellers" : "events").delete().eq("id", id); await loadSales(); var b2 = el("bk-settings"); if (b2) { b2.remove(); afterSettings(main()); } }
+    else if (a === "add-event") { var en = el("ne-name").value.trim(); if (!en) return; await sb.from("events").insert({ name: en, tag: el("ne-tag").value.trim() }); await loadSales(); var b3 = el("bk-settings"); if (b3) { b3.remove(); afterSettings(main()); } }
+  });
+  function findInv(id) { var list = (K.stack && K.stack.invoices) || []; if (K.drafts) list = list.concat(K.drafts); return list.find(function (i) { return i.id === id; }); }
+  async function refreshInvView() { if (K.drafts) { var rd = await X().sb.from("invoices").select("*").eq("status", "draft").order("created_at"); K.drafts = rd.data || []; renderDrafts(); } else renderStack(); }
+  document.addEventListener("input", function (e) {
+    var t = e.target, w = K.wiz, k = t.getAttribute && t.getAttribute("data-wz");
+    if (k && w) {
+      if (["a", "b", "c", "d", "full"].indexOf(k) >= 0) { w[k] = X().toCents(t.value); if (k === "a" || k === "full") { var g = gridFor(w[k]); if (g !== w.per) { w.per = g; var sel = document.querySelector('[data-wz="per"]'); if (sel) sel.value = String(g); } } }
+      else if (k === "name" || k === "opens" || k === "closes") w[k] = t.value;
+      return;
+    }
+    var bs = t.getAttribute && t.getAttribute("data-bs");
+    if (bs) { clearTimeout(timers[bs]); timers[bs] = setTimeout(function () { var p = {}; p[bs] = t.getAttribute("data-money") ? X().toCents(t.value) : /cents|days|paid|seconds|letter/.test(bs) ? parseInt(t.value, 10) || 0 : t.value; X().saveSettings(p); }, 500); }
+  });
+  document.addEventListener("change", async function (e) {
+    var t = e.target, w = K.wiz, k = t.getAttribute && t.getAttribute("data-wz");
+    if (k && w) {
+      if (k === "format" || k === "per" || k === "seller_id" || k === "event_id") { w[k] = k === "per" ? +t.value : t.value; renderWizard(); }
+      else if (k === "pairs" || k === "publish") { w[k] = t.checked; if (k === "pairs") wizItems(); renderWizard(); }
+      return;
+    }
+    if (t.id === "bk-folder" || t.id === "bk-files") { addFiles(t.files); t.value = ""; return; }
+    if (t.name === "shopmode") { await X().saveSettings({ shop_mode: t.value }); toast(t.value === "brick" ? "Buyers now see Brick Builder." : t.value === "bundles" ? "Buyers now see the bundle shop." : "Buyers choose between Brick Builder and the bundle shop."); X().render(); return; }
+    var row = t.closest && t.closest("tr[data-user]");
+    if (row && (t.classList.contains("bvip") || t.classList.contains("bblock") || t.classList.contains("blim"))) {
+      var uid = row.getAttribute("data-user"), patch = {};
+      if (t.classList.contains("bvip")) patch.is_vip = t.checked;
+      if (t.classList.contains("bblock")) patch.blocked = t.checked;
+      if (t.classList.contains("blim")) patch.vip_limit_cents = X().toCents(t.value);
+      var r = await X().sb.from("profiles").update(patch).eq("user_id", uid); toast(r.error ? r.error.message : "Saved."); await loadBuyers(); renderBuyers();
+    }
+  });
+  function addFiles(list) {
+    var w = K.wiz; if (!w) return;
+    Array.prototype.forEach.call(list, function (f) { if (/^image\//.test(f.type)) w.files.push(f); });
+    wizItems(); renderWizard();
+  }
+  // drop scans on the drop zone; drag tiles to reorder
+  var dragFrom = null;
+  document.addEventListener("dragstart", function (e) { var p = e.target.closest && e.target.closest(".pair"); if (p) { dragFrom = +p.getAttribute("data-i"); e.dataTransfer.effectAllowed = "move"; } });
+  document.addEventListener("dragover", function (e) { if ((e.target.closest && e.target.closest("#bk-drop")) || (dragFrom != null && e.target.closest && e.target.closest(".pair"))) e.preventDefault(); });
+  document.addEventListener("drop", function (e) {
+    var d = e.target.closest && e.target.closest("#bk-drop");
+    if (d) { e.preventDefault(); addFiles(e.dataTransfer.files); return; }
+    var p = e.target.closest && e.target.closest(".pair");
+    if (p && dragFrom != null) { e.preventDefault(); var to = +p.getAttribute("data-i"), its = K.wiz.items, x = its.splice(dragFrom, 1)[0]; its.splice(to, 0, x); dragFrom = null; renderWizard(); }
+  });
+
+  window.BBBrickAdmin = { render: render, afterSettings: afterSettings, _etToISO: etToISO, _isoToET: isoToET };
+})();

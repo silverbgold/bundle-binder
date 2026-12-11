@@ -4,16 +4,44 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Card Shop</title>
+<meta name="theme-color" content="#07080C">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@100..125,500..800&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@500;700&display=swap">
 <link rel="stylesheet" href="styles.css">
 <link rel="stylesheet" href="shop-theme.css">
-<meta name="theme-color" content="#07080C">
+<style>
+  .choose{min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:24px;padding:32px 16px;text-align:center}
+  .choose h1{margin:0}
+  .opts{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px;width:min(760px,100%)}
+  .opt{display:flex;flex-direction:column;gap:8px;padding:24px;border:1px solid var(--line);border-radius:16px;background:var(--case);color:var(--ink);text-decoration:none;text-align:left;transition:transform .2s,border-color .2s,box-shadow .2s}
+  .opt:hover{transform:translateY(-3px);border-color:var(--gold);box-shadow:var(--glow)}
+  .opt b{font-family:var(--f-display);font-stretch:112%;font-size:22px;color:var(--gold-hi)}
+  .opt span{color:var(--muted)}
+</style>
 </head>
 <body>
-<div id="app"><div class="wrap"><p class="note" style="padding:40px 0">Loading the shop…</p></div></div>
+<div id="app"><p class="note" style="padding:40px 16px;text-align:center">Loading…</p></div>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="config.js"></script>
-<script src="shop.js"></script>
+<script>
+  // The seller chooses what buyers see (Settings → What buyers see): Brick Builder, the bundle shop, or both.
+  (async function () {
+    var keep = location.search + location.hash, go = function (page) { location.replace(page + keep); };
+    if (/[?&](paid|cancelled)=/.test(location.search)) return go("shop.html");      // coming back from Stripe
+    var mode = "bundles";
+    try {
+      var c = window.BB_CONFIG || {}, sb = window.supabase.createClient(c.supabaseUrl, c.supabaseAnonKey);
+      var r = await sb.from("settings").select("shop_mode,shop_name,brick_name").eq("id", 1).single();
+      if (!r.error && r.data && r.data.shop_mode) mode = r.data.shop_mode;
+      var names = r.data || {};
+    } catch (e) { /* fall back to the bundle shop */ }
+    if (mode === "brick") return go("brick.html");
+    if (mode !== "both") return go("shop.html");
+    document.title = names.shop_name || "Card Shop";
+    document.getElementById("app").innerHTML = '<div class="choose"><div><div class="eyebrow">Welcome</div><h1>' + (names.shop_name || "Card Shop").replace(/</g, "&lt;") + '</h1></div>'
+      + '<div class="opts"><a class="opt" href="brick.html"><b>' + (names.brick_name || "Brick Builder").replace(/</g, "&lt;") + '</b><span>Live stack sales: tap a card, claim it with A, B, C or D, and build your Brick.</span></a>'
+      + '<a class="opt" href="shop.html"><b>Build a bundle</b><span>Pick a bundle and fill it with any cards you like up to its value.</span></a></div></div>';
+  })();
+</script>
 </body>
 </html>

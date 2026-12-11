@@ -1,0 +1,238 @@
+// End-to-end test of Brick Builder: real pages in a browser, real Postgres with schema.sql + brick.sql.
+// Usage: PGHOST=<socket dir> PGPORT=<port> node brick_run.js
+const { chromium } = require("playwright");
+const path = require("path");
+const { execFileSync } = require("child_process");
+const DB = "bb_brick_e2e";
+const H = require("./harness")(DB);
+const { pool, serve, newBuyer, q1, ok } = H;
+const ADMIN = "00000000-0000-0000-0000-00000000000a";
+const SALE = "5a1e0000-0000-0000-0000-0000000000e1";
+
+function psql(args, input) { return execFileSync("psql", ["-v", "ON_ERROR_STOP=1", "-q", ...args], { input, encoding: "utf8", stdio: ["pipe", "pipe", "ignore"] }); }
+function setupDb() {
+  psql(["-d", "postgres", "-c", `drop database if exists ${DB}`, "-c", `create database ${DB}`]);
+  psql(["-d", DB, "-f", path.join(H.ROOT, "supabase/tests/stubs.sql")]);
+  psql(["-d", DB], "grant all on all tables in schema public to anon, authenticated, service_role; alter default privileges in schema public grant all on tables to anon, authenticated, service_role; alter default privileges in schema public grant usage on sequences to anon, authenticated;");
+  psql(["-d", DB, "-f", path.join(H.ROOT, "supabase/schema.sql")]);
+  psql(["-d", DB, "-f", path.join(H.ROOT, "supabase/brick.sql")]);
+  psql(["-d", DB], `
+    grant usage on all sequences in schema public to anon, authenticated;
+    insert into admins values ('${ADMIN}');
+    update settings set shop_mode = 'brick', brick_name = 'Brick Builder', pay = '{"venmo":"brick-elite","cashapp":"brickelite","zelle":"brick@example.com"}';
+    insert into sales (id, name, format, per_board, opens_at, closes_at, published) values ('${SALE}', '$2 box · Friday', 'split', 9, now() - interval '1 hour', now() + interval '3 days', true);
+    insert into boards (id, sale_id, num) values ('b0a20000-0000-0000-0000-0000000000e1', '${SALE}', 1), ('b0a20000-0000-0000-0000-0000000000e2', '${SALE}', 2);
+    insert into sale_cards (id, sale_id, board_id, spot, num, front_path, back_path, title)
+      select ('c0000000-0000-0000-0000-0000000000' || lpad(n::text, 2, '0'))::uuid, '${SALE}',
+             case when n <= 9 then 'b0a20000-0000-0000-0000-0000000000e1'::uuid else 'b0a20000-0000-0000-0000-0000000000e2'::uuid end,
+             case when n <= 9 then n else n - 9 end, n, 'https://cards.test/f' || n || '.svg', 'https://cards.test/b' || n || '.svg', 'Test card ' || n
+        from generate_series(1, 12) n;
+    insert into sales (name, opens_at, closes_at, published) values ('Sunday 50¢ drop', now() + interval '2 days', now() + interval '5 days', true);
+    insert into imported_stacks (x_handle, spot, cards, total_cents) values ('danx', 'B7', '[{"label": "1983 Topps Nolan Ryan", "cents": 500}]', 500);`);
+}
+function svg(n, back) {
+  const hue = (n * 47) % 360;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="315" height="440"><rect width="315" height="440" rx="14" fill="#111"/><rect x="10" y="10" width="295" height="420" rx="10" fill="hsl(${hue} 55% ${back ? 25 : 45}%)"/>`
+    + `<text x="157" y="230" font-family="Arial" font-size="${back ? 34 : 64}" font-weight="700" fill="#fff" text-anchor="middle">${back ? "BACK " + n : "#" + n}</text></svg>`;
+}
+async function buyer(browser, base, mock, opts) {
+  const page = await newBuyer(browser, base, mock, Object.assign({ path: "/brick.html" }, opts || {}));
+  await page.context().route("https://cards.test/**", (r) => { const m = r.request().url().match(/\/(f|b)(\d+)\.svg/); return r.fulfill({ contentType: "image/svg+xml", body: svg(+m[2], m[1] === "b") }); });
+  return page;
+}
+async function signUp(page, email, handle) {
+  await page.waitForSelector("#authform");
+  await page.click('[data-act="auth-mode"][data-m="up"]');
+  await page.fill("#a-email", email); await page.fill("#a-pass", "secret-pass"); await page.fill("#a-handle", handle);
+  await page.click('#authform button[type="submit"]');
+  await page.waitForSelector(".bk-tabs");
+}
+const gotIt = (page) => page.waitForSelector(".gotit .gt", { timeout: 8000 }).then(() => true, () => false);
+
+(async () => {
+  setupDb();
+  const { srv, port, mock } = await serve();
+  const base = "http://127.0.0.1:" + port;
+  const browser = await chromium.launch();
+
+  // Ann (computer): sign up, open the sale, zoom a board, claim card 3 with B
+  const A = await buyer(browser, base, mock);
+  await A.waitForSelector("#authform");
+  ok((await A.textContent("body")).includes("Continue with X") && (await A.textContent("body")).includes("No X? No problem."), "landing asks buyers to sign in: Continue with X, or email (No X? No problem.)");
+  await signUp(A, "ann@example.com", "ann");
+  ok((await q1("select handle, spot from profiles where email = 'ann@example.com'")).handle === "ann", "signing up makes Ann's profile");
+  ok((await A.locator(".bk-tabs button").allTextContents()).join("|").replace(/\s+/g, " ").trim() === "Upcoming|Open Stacks|My Stack|FAQ / Help|Account|Feedback", "six tabs: Upcoming, Open Stacks, My Stack, FAQ / Help, Account, Feedback");
+  await A.click('[data-act="tab"][data-tab="upcoming"]');
+  ok((await A.textContent("#main")).includes("Sunday 50¢ drop") && (await A.locator("#main [data-countdown]").count()) === 1, "Upcoming Releases shows the next drop with a countdown");
+  await A.click('[data-act="tab"][data-tab="open"]');
+  await A.click('[data-act="sale"]'); await A.waitForSelector(".bthumb");
+  ok((await A.locator(".bthumb").count()) === 2, "the sale shows its board thumbnails");
+  await A.click('.bthumb >> nth=0'); await A.waitForSelector(".zoom .ctile");
+  ok((await A.locator(".zoom .ctile").count()) === 9, "a computer starts with the full 3×3 board");
+  await A.click('.ctile[data-card="c0000000-0000-0000-0000-000000000003"] .cimg'); await A.waitForSelector(".mcard .lbtn");
+  ok((await A.locator(".mcard .lbtn").allTextContents()).map((t) => t.trim()).join("|") === "A$2.00|B$1.00|C$0.50|D$0.50", "tapping a card opens it bigger with A $2 / B $1 / C 50¢ / D 50¢ (no claim yet)");
+  ok((await q1("select count(*)::int n from claims")).n === 0, "a tap never claims by itself");
+  await A.click('.mcard [data-act="flip"]');
+  ok(await A.locator(".flipper.flipped").count() === 1, "Flip to back turns the card over");
+  await A.click('.mcard [data-act="flip"]');
+  await A.click('.lbtn[data-l="C"]');
+  ok((await A.textContent(".confirm")).includes("cleanup") && (await A.textContent(".confirm")).includes("EVERY card on board 1"), "the confirm screen spells out what C means before confirming");
+  await A.click('[data-act="letter-back"]'); await A.click('.lbtn[data-l="B"]');
+  await A.waitForTimeout(450); await A.screenshot({ path: path.join(__dirname, "shot-brick-confirm.png") });
+  await A.click('.mcard [data-act="confirm"]');
+  await A.waitForSelector("#cdown .cdnum");
+  ok(/[123]/.test(await A.textContent("#cdown .cdnum")), "confirming starts the 3-2-1 countdown");
+  ok(await gotIt(A), "when it locks: YOU GOT IT!");
+  await A.waitForTimeout(600);
+  ok((await A.textContent("#side .big")).includes("$1.00"), "Ann's running total shows $1.00 right away");
+  await A.screenshot({ path: path.join(__dirname, "shot-brick-board.png") });
+
+  // Bob (phone): sees B @ann on card 3, tops it with A; Ann gets an outbid alert
+  const Bp = await buyer(browser, base, mock, { context: { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true } });
+  await signUp(Bp, "bob@example.com", "bob");
+  await Bp.click('[data-act="sale"]'); await Bp.waitForSelector(".bthumb"); await Bp.click('.bthumb >> nth=0'); await Bp.waitForSelector(".zoom .ctile");
+  ok((await Bp.locator(".zoom .ctile").count()) === 4, "a phone starts with 4 cards at a time");
+  ok((await Bp.textContent('.ctile[data-card="c0000000-0000-0000-0000-000000000003"] .cstate')).includes("B @ann"), "card 3 shows the top letter and who holds it (B @ann)");
+  await Bp.waitForTimeout(450); await Bp.screenshot({ path: path.join(__dirname, "shot-brick-phone.png") });
+  await Bp.click('.ctile[data-card="c0000000-0000-0000-0000-000000000003"] .cimg'); await Bp.waitForSelector(".mcard .lbtn");
+  ok(await Bp.locator('.lbtn[data-l="B"]').isDisabled() && await Bp.locator('.lbtn[data-l="D"]').isDisabled() && !(await Bp.locator('.lbtn[data-l="A"]').isDisabled()), "only letters that can beat B are offered (A)");
+  await Bp.click('.lbtn[data-l="A"]'); await Bp.click('.mcard [data-act="confirm"]');
+  ok(await gotIt(Bp), "Bob's A locks: YOU GOT IT!");
+  await A.waitForFunction(() => /Outbid!/.test((document.getElementById("toast") || {}).textContent || ""), null, { timeout: 12000 }).then(() => ok(true, "Ann gets an outbid alert"), () => ok(false, "Ann gets an outbid alert"));
+  ok((await A.textContent("#side")).includes("$0.00") && (await A.textContent("#side")).includes("Bumped"), "the bumped claim comes off Ann's running total");
+  await A.click('[data-act="unzoom"]');
+  await A.click('[data-act="tab"][data-tab="stack"]');
+  ok((await A.textContent("#main")).includes("Bumped (1)") && (await A.locator('#main .crow.bumped [data-act="goto"]').count()) === 1, "My Stack lists the bumped card with a Raise button");
+  await A.screenshot({ path: path.join(__dirname, "shot-brick-stack.png"), fullPage: true });
+
+  // cancel during the countdown → nothing claimed
+  await Bp.keyboard.press("ArrowRight"); await Bp.waitForTimeout(300);
+  ok((await Bp.locator(".zoom .ctile").first().getAttribute("data-card")) === "c0000000-0000-0000-0000-000000000005", "swiping (or →) shows the next cards on the board");
+  await Bp.click('.ctile[data-card="c0000000-0000-0000-0000-000000000005"] .cimg'); await Bp.click('.lbtn[data-l="D"]'); await Bp.click('.mcard [data-act="confirm"]');
+  await Bp.waitForSelector('#cdown [data-act="cancel-claim"]'); await Bp.click('#cdown [data-act="cancel-claim"]');
+  await Bp.waitForTimeout(500);
+  ok((await q1("select status from claims where card_id = 'c0000000-0000-0000-0000-000000000005'")).status === "cancelled", "Cancel during the countdown undoes the claim");
+
+  // X sign-in: an open stack from Brick's X sales is already waiting
+  const D = await buyer(browser, base, mock);
+  await D.evaluate(() => { localStorage.setItem("mock-x", "DanX"); });
+  await D.click('[data-act="x-login"]'); await D.waitForSelector(".bk-tabs", { timeout: 10000 });
+  await D.click('[data-act="tab"][data-tab="stack"]');
+  ok((await D.textContent("#main")).includes("B7") && (await D.textContent("#main")).includes("1983 Topps Nolan Ryan") && (await D.textContent("#side .big")).includes("$5.00"), "Continue with X finds Dan's open X stack: spot B7, $5.00 running total");
+  ok((await D.textContent("#main")).includes("No shipping deposit"), "imported X stacks skip the deposit");
+
+  // feedback goes to Brick
+  await D.click('[data-act="tab"][data-tab="feedback"]'); await D.fill("#fb", "Love the new site!"); await D.click('[data-act="feedback"]'); await D.waitForTimeout(500);
+  ok((await q1("select handle, message from feedback")).message === "Love the new site!", "Feedback reaches Brick");
+
+  // close the sale: Bob wins card 3, leftovers land in the archive; Ann buys one
+  await pool.query(`update claims set confirmed_at = confirmed_at - interval '1 minute'; update sales set closes_at = now() - interval '1 second' where id = '${SALE}'`);
+  await A.click('[data-act="tab"][data-tab="open"]'); await A.click('[data-act="tab"][data-tab="archive"]');
+  await A.waitForSelector(".atile");
+  ok((await q1(`select status from sales where id = '${SALE}'`)).status === "closed" && (await q1("select h.handle from sale_cards c join profiles h on h.user_id = c.winner where c.num = 3")).handle === "bob", "the sale closed on time by itself; Bob won card 3");
+  ok((await A.locator(".atile").count()) === 11, "the 11 unclaimed cards are searchable leftovers");
+  await A.fill("#aq", "card 12"); await A.waitForTimeout(700);
+  ok((await A.locator(".atile").count()) === 1, "searching the archive finds one card");
+  await A.click('.atile [data-act="buy"][data-ship="0"]'); await A.waitForTimeout(800);
+  ok((await q1("select status from sale_cards where num = 12")).status === "archive_sold", "Ann adds a leftover to her Brick");
+
+  // invoices: Bob's arrives after the seller sends it
+  await pool.query(`select set_config('request.jwt.claim.sub', '${ADMIN}', false); select admin_send_invoices(array(select id from invoices))`);
+  await Bp.reload(); await Bp.waitForSelector(".bk-tabs"); await Bp.click('[data-act="tab"][data-tab="account"]');
+  await Bp.waitForSelector(".inv");
+  ok((await Bp.textContent(".inv")).includes("$12.00") && (await Bp.textContent(".inv")).includes("Unpaid"), "Bob sees his invoice: $2 card + $10 deposit, unpaid");
+  await Bp.click(".inv summary");
+  ok((await Bp.locator('.inv a[href*="venmo.com/brick-elite"]').count()) === 1 && (await Bp.textContent(".inv")).includes("stack number"), "the invoice lists Brick's Venmo / Cash App / Zelle and asks for the stack number in the note");
+  ok((await Bp.evaluate(() => document.documentElement.scrollWidth)) <= 390, "fits a phone screen");
+
+  /* ---------------- seller side ---------------- */
+  const S = await buyer(browser, base, mock, { path: "/admin.html" });
+  await S.waitForSelector("#login"); await S.fill("#login input[type=email]", "seller@example.com"); await S.fill("#login input[type=password]", "test-password"); await S.click("#login button[type=submit]");
+  await S.waitForSelector('[data-act="tab"][data-tab="sales"]');
+  ok((await S.getAttribute('[data-act="tab"][data-tab="sales"]', "aria-pressed")) === "true" && (await S.locator('[data-act="tab"][data-tab="orders"]').count()) === 0, "in Brick mode the dashboard opens on Stack sales (bundle orders tab hidden)");
+  await S.waitForSelector('[data-bk="create"]');
+  ok((await S.textContent("#main")).includes("$2 box · Friday"), "the sales list shows the existing sale");
+
+  // Create stack sale: one button, name, times (ET), prices, cards per board, a folder of front/back scans
+  const scans = [];
+  for (let n = 1; n <= 6; n++) {
+    const p = path.join(__dirname, `shot-scan-${String(n).padStart(2, "0")}.png`);
+    const url = await S.evaluate((n) => { const c = document.createElement("canvas"); c.width = 315; c.height = 440; const x = c.getContext("2d"); x.fillStyle = n % 2 ? "#2a6" : "#555"; x.fillRect(0, 0, 315, 440); x.fillStyle = "#fff"; x.font = "bold 60px Arial"; x.fillText((n % 2 ? "F" : "B") + Math.ceil(n / 2), 90, 240); return c.toDataURL("image/png"); }, n);
+    require("fs").writeFileSync(p, Buffer.from(url.split(",")[1], "base64")); scans.push(p);
+  }
+  await S.click('[data-bk="create"]'); await S.waitForSelector('[data-wz="name"]');
+  await S.fill('[data-wz="name"]', "Seller test drop");
+  await S.click('[data-bk="preset"][data-c="200"]');
+  ok((await S.inputValue('[data-wz="a"]')) === "2.00" && (await S.inputValue('[data-wz="b"]')) === "1.00" && (await S.inputValue('[data-wz="c"]')) === "0.50" && (await S.inputValue('[data-wz="per"]')) === "9", "the $2 box preset sets A $2 · B $1 · C/D 50¢ and a 3×3 board");
+  const openET = await S.evaluate(() => window.BBBrickAdmin._isoToET(new Date(Date.now() - 5 * 60000).toISOString()));
+  await S.fill('[data-wz="opens"]', openET);
+  await S.setInputFiles("#bk-files", scans);
+  await S.waitForSelector(".pair");
+  ok((await S.locator(".pair").count()) === 3 && (await S.textContent(".wzgrid ~ .row2, #main")).includes("3 cards (6 files, front + back)"), "6 scans pair up into 3 cards (file 1 front, file 2 back)");
+  await S.click('[data-bk="swap"][data-i="2"]');
+  await S.click('[data-bk="mv"][data-i="1"][data-d="-1"]');
+  ok((await S.locator(".bpv").count()) === 1 && (await S.locator(".bpv .bpvg span").count()) === 3, "the boards preview shows one board with the 3 numbered cards");
+  await S.click('[data-bk="save-sale"]');
+  await S.waitForFunction(() => /Published Seller test drop: 3 cards on 1 board\./.test((document.getElementById("toast") || {}).textContent || ""), null, { timeout: 20000 });
+  const made = await pool.query("select c.num, c.front_path <> '' f, c.back_path <> '' b, s.published, s.price_a_cents, s.per_board from sale_cards c join sales s on s.id = c.sale_id where s.name = 'Seller test drop' order by c.num");
+  ok(made.rows.length === 3 && made.rows.every((r) => r.f && r.b && r.published && r.price_a_cents === 200 && r.per_board === 9), "publishing saved 3 numbered cards with fronts and backs, A $2, 9 per board");
+  ok(Math.abs(Date.parse((await q1("select opens_at from sales where name = 'Seller test drop'")).opens_at) - (Date.now() - 5 * 60000)) < 120000, "the open time entered in ET is stored correctly");
+  await A.click('[data-act="tab"][data-tab="open"]'); await A.waitForTimeout(400);
+  await A.evaluate(() => location.reload()); await A.waitForSelector(".bk-tabs"); await A.click('[data-act="tab"][data-tab="open"]');
+  ok((await A.textContent("#main")).includes("Seller test drop"), "buyers see the new sale live in Open Stacks");
+  await S.screenshot({ path: path.join(__dirname, "shot-seller-sale.png"), fullPage: true });
+
+  // manage a closed sale: claims by card, late claim on a leftover
+  await S.click('[data-bk="list"]'); await S.waitForSelector('[data-bk="open-sale"]');
+  await S.click(`tr:has-text("$2 box · Friday") [data-bk="open-sale"]`); await S.waitForSelector(".mcell");
+  await S.click('.mcell:has(i:text-is("3"))'); await S.waitForSelector(".claimlist");
+  ok((await S.textContent(".claimlist")).includes("@bob") && (await S.textContent(".claimlist")).includes("@ann") && (await S.textContent(".claimlist li.lead")).includes("@bob"), "claims by card: card 3 lists Bob's A (winner) above Ann's B");
+  await S.click('.mcell:has(i:text-is("11"))'); await S.waitForSelector("#lc-user");
+  const annId = (await q1("select user_id from profiles where handle = 'ann'")).user_id;
+  await S.selectOption("#lc-user", annId); await S.selectOption("#lc-letter", "B"); await S.click('[data-bk="late-claim"]'); await S.waitForTimeout(800);
+  ok((await q1("select winner, win_letter from sale_cards where num = 11 and sale_id = '" + SALE + "'")).winner === annId, "a late claim by hand gives leftover card 11 to Ann");
+
+  // stack dashboard: rows, make invoice, review & send, mark paid
+  await S.click('[data-act="tab"][data-tab="stacks"]'); await S.waitForSelector(".bktable");
+  const heads = (await S.locator(".bktable th").allTextContents()).join("|");
+  ok(heads.startsWith("Stack #|Username|Cards|Total|Invoice sent|Paid|Requesting shipping"), "stack dashboard columns: stack #, username, cards, total, invoice sent, paid, requesting shipping");
+  ok((await S.textContent(".bktable")).includes("B7") && (await S.textContent(".bktable")).includes("bob"), "every stack has a row (Dan's imported B7, Bob…)");
+  await S.click(`tr:has-text("ann") [data-bk="stack"]`); await S.waitForSelector('[data-bk="make-inv"]');
+  await S.click('[data-bk="make-inv"]'); await S.waitForSelector(".invbox");
+  ok((await S.textContent(".invbox")).includes("draft"), "Make invoice now drafts Ann's invoice");
+  await S.click('[data-bk="stacks-back"]'); await S.waitForSelector('[data-bk="drafts"]:not([disabled])');
+  await S.click('[data-bk="drafts"]'); await S.waitForSelector('[data-bk="send-all"]');
+  await S.fill(".invbox .inv-adj", "-1.00"); await S.fill(".invbox .inv-note", "Thanks Ann!"); await S.click('.invbox [data-bk="inv-save"]'); await S.waitForTimeout(600);
+  await S.click('[data-bk="send-all"]'); await S.waitForTimeout(800);
+  const annInv = await q1(`select status, adjust_cents, note, total_cents, cards_cents, deposit_cents from invoices where user_id = '${annId}' order by created_at desc limit 1`);
+  ok(annInv.status === "sent" && annInv.adjust_cents === -100 && annInv.note === "Thanks Ann!" && annInv.total_cents === annInv.cards_cents + annInv.deposit_cents - 100, "the seller edits an invoice (−$1, note) and sends it");
+  await S.click(`tr:has-text("ann") [data-bk="stack-paid"]`); await S.waitForTimeout(800);
+  ok((await q1(`select status from invoices where user_id = '${annId}' order by created_at desc limit 1`)).status === "paid", "Mark paid on the stack row");
+  await S.screenshot({ path: path.join(__dirname, "shot-seller-stacks.png"), fullPage: true });
+
+  // buyers: gold star VIP and limit, import X stacks, feedback inbox
+  await S.click('[data-act="tab"][data-tab="buyers"]'); await S.waitForSelector("tr[data-user]");
+  await S.check('tr:has-text("bob") .bvip'); await S.waitForTimeout(700);
+  await S.fill('tr:has-text("bob") .blim', "150.00"); await S.press('tr:has-text("bob") .blim', "Tab"); await S.waitForTimeout(700);
+  const bobP = await q1("select is_vip, vip_limit_cents from profiles where handle = 'bob'");
+  ok(bobP.is_vip && bobP.vip_limit_cents === 15000, "the seller makes Bob a gold star VIP with a $150 limit");
+  ok((await S.textContent("#main")).includes("Love the new site!"), "feedback shows up in the seller's inbox");
+  await S.fill("#imp", "newfan, C3, 12.00, 1990 Upper Deck=12");
+  await S.click('[data-bk="import"]'); await S.waitForTimeout(700);
+  ok((await q1("select spot, total_cents, cards from imported_stacks where x_handle = 'newfan'")).total_cents === 1200, "pasting a tracker row imports an open X stack");
+
+  // settings: choose what buyers see
+  await S.click('[data-act="tab"][data-tab="settings"]'); await S.waitForSelector('input[name="shopmode"][value="both"]');
+  await S.check('input[name="shopmode"][value="both"]'); await S.waitForTimeout(700);
+  ok((await q1("select shop_mode from settings")).shop_mode === "both", "the seller can switch what buyers see (Brick Builder, bundle shop, or both)");
+  const home = await buyer(browser, base, mock, { path: "/" });
+  await home.waitForSelector(".opt");
+  ok((await home.locator('.opt[href="brick.html"]').count()) === 1 && (await home.locator('.opt[href="shop.html"]').count()) === 1, "with “Let buyers choose”, the home page offers Brick Builder and the bundle shop");
+  await pool.query("update settings set shop_mode = 'brick'");
+  await home.goto(base + "/"); await home.waitForURL(/brick\.html/);
+  ok(true, "with Brick Builder chosen, the home page opens Brick Builder");
+
+  await browser.close(); srv.close(); await pool.end();
+  console.log(H.failures ? `\n${H.failures} FAILED` : "\nALL BRICK END-TO-END TESTS PASSED");
+  process.exit(H.failures ? 1 : 0);
+})().catch((e) => { console.error(e); process.exit(1); });
