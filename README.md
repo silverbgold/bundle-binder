@@ -45,7 +45,11 @@ Buyers get an invisible "guest" login so their cart can be held.
    ```sql
    insert into admins values ('PASTE-THE-UID-HERE');
    ```
-   Repeat for anyone else who should manage the shop.
+   That's only needed for the very first seller.
+3. Run `supabase/seller_invites.sql` in the SQL Editor too. After that, add more sellers from the dashboard:
+   **Settings → Seller logins → Create invite link**, and send them the link. They open it, choose an email
+   and password, and become a seller. Each link works once and expires after 7 days. If you fill in their
+   email, only that email can use it. **Remove** takes a seller's access away.
 
 ### 4. Connect the pages
 In Supabase open **Project Settings → API** and copy the **Project URL** and the **anon public** key into `web/config.js`.

@@ -16,6 +16,7 @@ function setupDb() {
   psql(["-d", DB], "grant all on all tables in schema public to anon, authenticated, service_role; alter default privileges in schema public grant all on tables to anon, authenticated, service_role; alter default privileges in schema public grant usage on sequences to anon, authenticated;");
   psql(["-d", DB, "-f", path.join(H.ROOT, "supabase/schema.sql")]);
   psql(["-d", DB, "-f", path.join(H.ROOT, "supabase/brick.sql")]);
+  psql(["-d", DB, "-f", path.join(H.ROOT, "supabase/seller_invites.sql")]);
   psql(["-d", DB], `
     grant usage on all sequences in schema public to anon, authenticated;
     insert into admins values ('${ADMIN}');
@@ -234,6 +235,45 @@ const gotIt = (page) => page.waitForSelector(".gotit .gt", { timeout: 8000 }).th
   await P.click('[data-act="zmode"][data-m="cards"]'); await P.waitForSelector(".zgrid .ctile svg.crop");
   ok((await P.locator(".zgrid .ctile").count()) >= 4, "“Cards” shows the same board as separate card tiles cut from the photo");
   await P.close();
+
+  // Seller logins: invite a new seller with a one-time link
+  await S.click('[data-act="tab"][data-tab="settings"]'); await S.waitForSelector("#logins .loginlist");
+  ok((await S.textContent("#logins")).includes("seller@example.com") || (await S.locator("#logins .loginlist li").count()) >= 1, "Settings lists the seller logins");
+  await S.fill("#inv-name", "Jordan"); await S.fill("#inv-email", "Jordan@Example.com"); await S.click('[data-act="mk-invite"]');
+  await S.waitForSelector("#inv-link");
+  const link = await S.inputValue("#inv-link"), code = new URL(link).searchParams.get("invite");
+  ok(/admin\.html\?invite=[0-9a-f]{64}$/.test(link) && (await S.textContent("#logins")).includes("Open invites"), "“Create invite link” makes a one-time link and lists it under open invites");
+  // someone else with the link can't use an invite locked to Jordan's email
+  const Wr = await newBuyer(browser, base, mock, { path: "/admin.html?invite=" + code });
+  await Wr.waitForSelector("#invite"); await Wr.fill("#i-email", "mallory@example.com"); await Wr.fill("#i-pass", "password123"); await Wr.fill("#i-pass2", "password123"); await Wr.click('#invite button[type="submit"]');
+  await Wr.waitForSelector("text=Invite didn’t work");
+  ok((await Wr.textContent("body")).includes("This invite is for jordan@example.com"), "an invite for Jordan's email can't be used by a different email");
+  await Wr.context().close();
+  const J = await newBuyer(browser, base, mock, { path: "/admin.html?invite=" + code });
+  await J.waitForSelector("#invite");
+  ok((await J.textContent("#invite")).includes("Create your seller account"), "the invite link opens “Create your seller account”");
+  await J.fill("#i-email", "jordan@example.com"); await J.fill("#i-pass", "password123"); await J.fill("#i-pass2", "password124"); await J.click('#invite button[type="submit"]');
+  ok((await J.textContent("#i-msg")).includes("don’t match"), "mismatched passwords are caught");
+  await J.fill("#i-pass2", "password123"); await J.click('#invite button[type="submit"]');
+  await J.waitForSelector('[data-act="tab"][data-tab="settings"]');
+  const jid = await J.evaluate(() => localStorage.getItem("mock-uid"));
+  await pool.query("insert into auth.users (id, email) values ($1, 'jordan@example.com') on conflict do nothing", [jid]);
+  ok(!!(await q1("select 1 from admins where user_id = '" + jid + "'")) && !(await J.evaluate(() => location.search.includes("invite"))), "the new seller lands in the dashboard as a seller (invite removed from the address)");
+  ok(!!(await q1("select 1 from seller_invites where code = '" + code + "' and used_by = '" + jid + "'")), "the invite is marked used by the new seller");
+  const K2 = await newBuyer(browser, base, mock, { path: "/admin.html?invite=" + code });
+  await K2.waitForSelector("#invite"); await K2.fill("#i-email", "jordan2@example.com"); await K2.fill("#i-pass", "password123"); await K2.fill("#i-pass2", "password123"); await K2.click('#invite button[type="submit"]');
+  await K2.waitForSelector("text=Invite didn’t work");
+  ok((await K2.textContent("body")).includes("already been used"), "a used invite link can't be used again");
+  await K2.context().close();
+  await S.click('[data-act="tab"][data-tab="sales"]'); await S.click('[data-act="tab"][data-tab="settings"]'); await S.waitForFunction(() => (document.getElementById("logins") || {}).textContent && document.getElementById("logins").textContent.includes("jordan@example.com"));
+  ok((await S.textContent("#logins")).includes("Jordan") && !(await S.textContent("#logins")).includes("Open invites"), "the first seller now sees Jordan in Seller logins and no open invite");
+  await S.click('#logins li:has-text("jordan@example.com") [data-act="rm-seller"]'); await S.click('#logins li:has-text("jordan@example.com") [data-act="rm-seller"]');
+  await S.waitForFunction(() => !document.getElementById("logins").textContent.includes("jordan@example.com"));
+  ok(!(await q1("select 1 from admins where user_id = '" + jid + "'")), "Remove takes away Jordan's seller access");
+  await J.reload(); await J.waitForSelector("text=Not a seller account");
+  ok(true, "after removal Jordan's dashboard shows “Not a seller account”");
+  await J.context().close();
+  await S.click('[data-act="tab"][data-tab="sales"]'); await S.waitForSelector('[data-bk="list"]');
 
   // manage a closed sale: claims by card, late claim on a leftover
   await S.click('[data-bk="list"]'); await S.waitForSelector('[data-bk="open-sale"]');

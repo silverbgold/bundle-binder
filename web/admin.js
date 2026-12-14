@@ -20,10 +20,20 @@
   function condOpts(sel) { return CONDS.map(function (c) { return '<option value="' + c[0] + '"' + (sel === c[0] ? ' selected' : '') + '>' + c[0] + ' · ' + c[1] + '</option>'; }).join(""); }
 
   /* ---------- sign in ---------- */
+  var INVITE = (new URLSearchParams(location.search).get("invite") || "").trim();
+  function dropInvite() { INVITE = ""; try { var u = new URL(location.href); u.searchParams.delete("invite"); history.replaceState(null, "", u.pathname + u.search + u.hash); } catch (e) {} }
   async function boot() {
     var s = await sb.auth.getSession();
     var user = s.data && s.data.session && s.data.session.user;
-    if (!user || user.is_anonymous) return loginView();
+    if (!user || user.is_anonymous) return INVITE ? inviteView() : loginView();
+    if (INVITE) {
+      var ci = await sb.rpc("claim_seller_invite", { p_code: INVITE });
+      if (ci.error) {
+        app.innerHTML = '<div class="wrap"><div class="panel" style="margin:60px auto;max-width:420px;display:flex;flex-direction:column;gap:10px"><h2>Invite didn’t work</h2><p class="warn">' + esc(ci.error.message) + '</p><p class="note">Signed in as ' + esc(user.email || "") + '.</p><button class="btn" data-act="signout">Sign out and try another account</button></div></div>';
+        return;
+      }
+      dropInvite(); toast("Welcome! Your seller account is ready.");
+    }
     var r = await sb.rpc("is_admin");
     if (!r.data) {
       app.innerHTML = '<div class="wrap"><div class="panel" style="margin-top:40px;display:flex;flex-direction:column;gap:10px"><h2>Not a seller account</h2><p class="note">You’re signed in as ' + esc(user.email || "a buyer") + ', but this account isn’t set up as a seller. In Supabase, run:<br><code>insert into admins values (\'' + esc(user.id) + '\');</code></p><button class="btn" data-act="signout">Sign out</button></div></div>';
@@ -37,11 +47,37 @@
   function loginView() {
     app.innerHTML = '<div class="wrap"><form class="panel" id="login" style="margin:60px auto;max-width:380px;display:flex;flex-direction:column;gap:12px"><h2>Seller sign in</h2>'
       + '<label class="field">Email<input id="l-email" type="email" autocomplete="username" required></label><label class="field">Password<input id="l-pass" type="password" autocomplete="current-password" required></label>'
-      + '<button class="btn primary" type="submit">Sign in</button><p class="warn" id="l-err" hidden></p><p class="note">Seller accounts are created in Supabase (Authentication → Users). See the setup guide.</p></form></div>';
+      + '<button class="btn primary" type="submit">Sign in</button><p class="warn" id="l-err" hidden></p><p class="note">New seller? Ask a current seller for an invite link (Settings → Seller logins).</p></form></div>';
     document.getElementById("login").addEventListener("submit", async function (e) {
       e.preventDefault();
       var r = await sb.auth.signInWithPassword({ email: document.getElementById("l-email").value.trim(), password: document.getElementById("l-pass").value });
       if (r.error) { var el = document.getElementById("l-err"); el.textContent = "Couldn’t sign in: " + r.error.message; el.hidden = false; return; }
+      boot();
+    });
+  }
+
+  // a new seller opened an invite link: create the account (or sign in), then the invite makes it a seller
+  function inviteView(mode, note) {
+    mode = mode || "new";
+    app.innerHTML = '<div class="wrap"><form class="panel" id="invite" style="margin:60px auto;max-width:400px;display:flex;flex-direction:column;gap:12px"><h2>' + (mode === "new" ? 'Create your seller account' : 'Sign in to accept the invite') + '</h2>'
+      + '<p class="note">You’ve been invited to sell here. ' + (mode === "new" ? 'Choose the email and password you’ll sign in with.' : 'Use the account you already have.') + '</p>'
+      + '<label class="field">Email<input id="i-email" type="email" autocomplete="username" required></label>'
+      + '<label class="field">Password<input id="i-pass" type="password" autocomplete="' + (mode === "new" ? 'new-password' : 'current-password') + '" ' + (mode === "new" ? 'minlength="8" ' : '') + 'required></label>'
+      + (mode === "new" ? '<label class="field">Password again<input id="i-pass2" type="password" autocomplete="new-password" minlength="8" required></label>' : '')
+      + '<button class="btn primary" type="submit">' + (mode === "new" ? 'Create seller account' : 'Sign in') + '</button>'
+      + '<p class="' + (note && note.ok ? 'note' : 'warn') + '" id="i-msg"' + (note ? '' : ' hidden') + '>' + esc(note ? note.text : '') + '</p>'
+      + '<p class="note">' + (mode === "new" ? 'Already have an account? <a href="#" data-act="inv-mode" data-m="old">Sign in instead</a>' : 'New here? <a href="#" data-act="inv-mode" data-m="new">Create an account</a>') + '</p></form></div>';
+    document.querySelector('[data-act="inv-mode"]').addEventListener("click", function (e) { e.preventDefault(); inviteView(e.target.getAttribute("data-m")); });
+    document.getElementById("invite").addEventListener("submit", async function (e) {
+      e.preventDefault();
+      var msg = document.getElementById("i-msg"), btn = e.target.querySelector("button[type=submit]"), email = document.getElementById("i-email").value.trim(), pass = document.getElementById("i-pass").value;
+      function say(t, ok) { msg.textContent = t; msg.className = ok ? "note" : "warn"; msg.hidden = false; }
+      if (mode === "new" && pass !== document.getElementById("i-pass2").value) return say("The two passwords don’t match.");
+      btn.disabled = true;
+      var r = mode === "new" ? await sb.auth.signUp({ email: email, password: pass, options: { emailRedirectTo: location.href } }) : await sb.auth.signInWithPassword({ email: email, password: pass });
+      btn.disabled = false;
+      if (r.error) return say((mode === "new" ? "Couldn’t create the account: " : "Couldn’t sign in: ") + r.error.message + (/registered|exists/i.test(r.error.message) ? " Tap “Sign in instead”." : ""));
+      if (!r.data.session) { inviteView("old", { ok: true, text: "Almost there: we emailed " + email + " a link to confirm the address. Confirm it, then come back to this invite link and sign in." }); return; }
       boot();
     });
   }
@@ -252,9 +288,35 @@
     w.document.close();
   }
 
+  /* ---------- seller logins: who can use this dashboard, and invite links for new sellers ---------- */
+  function inviteLink(code) { return location.origin + location.pathname + "?invite=" + encodeURIComponent(code); }
+  async function renderLogins() {
+    var el = document.getElementById("main"); if (!el || A.tab !== "settings") return;
+    var box = document.getElementById("logins");
+    if (!box) { el.insertAdjacentHTML("afterbegin", '<section class="panel" id="logins" style="display:flex;flex-direction:column;gap:12px"><h2>Seller logins</h2><p class="note">Loading…</p></section>'); box = document.getElementById("logins"); }
+    var r = await sb.rpc("seller_logins");
+    if (r.error) { box.innerHTML = '<h2>Seller logins</h2><p class="warn">Couldn’t load seller logins: ' + esc(r.error.message) + '</p>'; return; }
+    var d = r.data || { sellers: [], invites: [] }, fresh = A.newInvite;
+    box.innerHTML = '<h2>Seller logins</h2><p class="note">Everyone here can sign in to this dashboard and run the shop. To add a seller, make an invite link and send it to them (text, email or DM). They open it, choose an email and password, and they’re in. Each link works once and expires in 7 days.</p>'
+      + '<ul class="loginlist">' + d.sellers.map(function (x) {
+        return '<li><span><b>' + esc(x.email || "(account removed)") + '</b>' + (x.name ? ' <span class="note">· ' + esc(x.name) + '</span>' : '') + (x.me ? ' <span class="chip ok">you</span>' : '') + '</span>'
+          + (x.me ? '' : '<button class="btn sm danger" data-act="rm-seller" data-id="' + esc(x.user_id) + '">Remove</button>') + '</li>';
+      }).join("") + '</ul>'
+      + '<h3>Invite a new seller</h3><div class="cols"><label class="field">Their name (just a note)<input id="inv-name" maxlength="80" placeholder="e.g. Jordan"></label><label class="field">Their email (optional: only this email can use the link)<input id="inv-email" type="email" placeholder="leave blank for anyone with the link"></label></div>'
+      + '<div><button class="btn primary" data-act="mk-invite">Create invite link</button></div>'
+      + (fresh ? '<div class="invnew"><b>Send this link to ' + esc(fresh.name || "the new seller") + ':</b><div class="invrow"><input id="inv-link" readonly value="' + esc(inviteLink(fresh.code)) + '"><button class="btn sm" data-act="copy-invite" data-code="' + esc(fresh.code) + '">Copy</button></div><p class="note">Anyone with this link can become a seller until it’s used, so only send it to them.</p></div>' : '')
+      + (d.invites.length ? '<h3>Open invites</h3><ul class="loginlist">' + d.invites.map(function (i) {
+        return '<li><span>' + esc(i.name || "Invite") + (i.email ? ' <span class="note">· for ' + esc(i.email) + '</span>' : '') + ' <span class="note">· expires ' + esc(new Date(i.expires_at).toLocaleDateString()) + '</span></span><span class="acts1"><button class="btn sm" data-act="copy-invite" data-code="' + esc(i.code) + '">Copy link</button><button class="btn sm ghost" data-act="cancel-invite" data-code="' + esc(i.code) + '">Cancel</button></span></li>';
+      }).join("") + '</ul>' : '');
+  }
+  async function copyText(t) {
+    try { await navigator.clipboard.writeText(t); return true; } catch (e) {
+      var i = document.createElement("textarea"); i.value = t; document.body.appendChild(i); i.select(); var ok = false; try { ok = document.execCommand("copy"); } catch (e2) {} i.remove(); return ok;
+    }
+  }
   function renderSettings() {
     var el = document.getElementById("main"); if (!el || A.tab !== "settings") return;
-    setTimeout(function () { if (brickOn()) window.BBBrickAdmin.afterSettings(el); }, 0);
+    setTimeout(function () { if (brickOn()) window.BBBrickAdmin.afterSettings(el); renderLogins(); }, 0);
     var s = A.settings, p = s.pay || {};
     el.innerHTML = '<section class="panel" style="display:flex;flex-direction:column;gap:12px"><h2>Shop</h2><div class="cols">'
       + '<label class="field">Shop name<input data-s="shop_name" value="' + esc(s.shop_name) + '"></label><label class="field">Currency symbol<input data-s="currency_symbol" value="' + esc(s.currency_symbol) + '" maxlength="4"></label>'
@@ -523,6 +585,19 @@
     var t = e.target.closest("[data-act]"); if (!t) { if (e.target.closest("#split-area")) return; if (e.target.closest("#drop")) document.getElementById("files").click(); else if (e.target.closest("#dropmany")) { var mf = document.getElementById("manyfile"); mf.value = ""; mf.click(); } return; }
     var a = t.getAttribute("data-act"), id = t.getAttribute("data-id");
     if (a === "tab") { A.tab = t.getAttribute("data-tab"); if (A.tab === "orders") await loadOrders(); if (A.tab === "boxes") await loadBoxes(); A.up = ""; render(); }
+    else if (a === "mk-invite") {
+      var nm = document.getElementById("inv-name").value, em = document.getElementById("inv-email").value;
+      var ri = await sb.rpc("create_seller_invite", { p_name: nm, p_email: em });
+      if (ri.error) { toast("Couldn’t make the invite: " + ri.error.message); return; }
+      A.newInvite = { code: ri.data, name: nm.trim() }; await renderLogins();
+      toast((await copyText(inviteLink(ri.data))) ? "Invite link made and copied. Send it to the new seller." : "Invite link made. Copy it below and send it to the new seller.");
+    }
+    else if (a === "copy-invite") { toast((await copyText(inviteLink(t.getAttribute("data-code")))) ? "Invite link copied." : "Couldn’t copy: press and hold the link to copy it."); }
+    else if (a === "cancel-invite") { var cc = t.getAttribute("data-code"); await sb.rpc("cancel_seller_invite", { p_code: cc }); if (A.newInvite && A.newInvite.code === cc) A.newInvite = null; renderLogins(); toast("Invite cancelled: that link no longer works."); }
+    else if (a === "rm-seller") {
+      if (t.getAttribute("data-armed") !== "1") { t.setAttribute("data-armed", "1"); t.textContent = "Confirm remove"; return; }
+      var rr = await sb.rpc("remove_seller", { p_user: id }); toast(rr.error ? rr.error.message : "Removed. They can no longer use the seller dashboard."); renderLogins();
+    }
     else if (a === "signout") { await sb.auth.signOut(); location.reload(); }
     else if (a === "filter") { A.filter = t.getAttribute("data-f"); renderOrders(); }
     else if (a === "paid") {

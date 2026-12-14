@@ -22,6 +22,7 @@ async function setupDb() {
   psql(["-d", DB], "grant all on all tables in schema public to anon, authenticated, service_role; alter default privileges in schema public grant all on tables to anon, authenticated, service_role;");
   psql(["-d", DB, "-f", path.join(ROOT, "supabase/schema.sql")]);
   psql(["-d", DB, "-f", path.join(ROOT, "supabase/brick.sql")]);
+  psql(["-d", DB, "-f", path.join(ROOT, "supabase/seller_invites.sql")]);
   psql(["-d", DB], `
     insert into admins values ('${ADMIN}');
     update settings set pay = '{"venmo":"sample-shop","cashapp":"sampleshop"}', card_payments = true, shop_name = 'Test Card Shop';

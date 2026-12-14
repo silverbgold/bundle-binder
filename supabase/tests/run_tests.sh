@@ -4,8 +4,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 psql -qc 'drop database if exists bb_test' -c 'create database bb_test'
-psql -d bb_test -q -v ON_ERROR_STOP=1 -f tests/stubs.sql -f schema.sql -f brick.sql >/dev/null 2>&1
+psql -d bb_test -q -v ON_ERROR_STOP=1 -f tests/stubs.sql -f schema.sql -f brick.sql -f seller_invites.sql >/dev/null 2>&1
 psql -d bb_test -q -v ON_ERROR_STOP=1 -f tests/holds_test.sql 2>&1 | grep -E '^psql:.*NOTICE:  ok|ALL HOLD TESTS PASSED|FAIL|ERROR' | sed 's/^psql:[^ ]* NOTICE:  //'
 psql -qc 'drop database if exists bb_brick' -c 'create database bb_brick'
-psql -d bb_brick -q -v ON_ERROR_STOP=1 -f tests/stubs.sql -f schema.sql -f brick.sql >/dev/null 2>&1
+psql -d bb_brick -q -v ON_ERROR_STOP=1 -f tests/stubs.sql -f schema.sql -f brick.sql -f seller_invites.sql >/dev/null 2>&1
 psql -d bb_brick -q -v ON_ERROR_STOP=1 -f tests/brick_test.sql 2>&1 | grep -E 'NOTICE:  ok|ALL BRICK TESTS PASSED|FAIL|ERROR' | sed 's/^.*NOTICE:  //'
