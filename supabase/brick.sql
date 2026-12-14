@@ -160,13 +160,13 @@ create table if not exists feedback (
 );
 
 -- ───────────────────────────── helpers ─────────────────────────────
-create or replace function letter_rank(l text) returns int language sql immutable as $$
+create or replace function letter_rank(l text) returns int language sql immutable set search_path = public as $$
   select case l when 'F' then 1 when 'A' then 1 when 'B' then 2 when 'C' then 3 when 'D' then 4 else 9 end $$;
 
-create or replace function jwt_claims() returns jsonb language sql stable as $$
+create or replace function jwt_claims() returns jsonb language sql stable set search_path = public as $$
   select coalesce(nullif(current_setting('request.jwt.claims', true), '')::jsonb, '{}'::jsonb) $$;
 
-create or replace function letter_cents(s sales, l text) returns int language sql immutable as $$
+create or replace function letter_cents(s sales, l text) returns int language sql immutable set search_path = public as $$
   select case l when 'F' then s.price_full_cents when 'A' then s.price_a_cents when 'B' then s.price_b_cents
                 when 'C' then s.price_c_cents when 'D' then s.price_d_cents end $$;
 
@@ -353,7 +353,7 @@ begin
 end $$;
 
 -- ───────────────────────────── buyer views ─────────────────────────────
-create or replace function sale_state(s sales) returns text language sql stable as $$
+create or replace function sale_state(s sales) returns text language sql stable set search_path = public as $$
   select case when not s.published then 'draft' when s.status = 'closed' or now() >= s.closes_at then 'closed'
               when now() < s.opens_at then 'upcoming' else 'open' end $$;
 
@@ -785,7 +785,12 @@ grant execute on function admin_send_invoices(uuid[]), admin_mark_invoice_paid(u
 revoke all on function ensure_profile(), update_profile(jsonb), claim_card(uuid, text), cancel_claim(uuid), my_brick(),
   request_shipping(uuid), send_feedback(text), buy_leftover(uuid, boolean),
   admin_send_invoices(uuid[]), admin_mark_invoice_paid(uuid), admin_forfeit_stack(uuid, boolean), admin_late_claim(uuid, uuid, text), admin_make_invoice(uuid),
-  admin_stacks(), admin_stack_detail(uuid), admin_sale_detail(uuid), admin_buyers() from anon;
+  admin_stacks(), admin_stack_detail(uuid), admin_sale_detail(uuid), admin_buyers() from public, anon;
+-- (functions are executable by PUBLIC by default; the grants above give signed-in users back what they need)
+grant execute on function ensure_profile(), update_profile(jsonb), claim_card(uuid, text), cancel_claim(uuid), my_brick(),
+  request_shipping(uuid), send_feedback(text), buy_leftover(uuid, boolean),
+  admin_send_invoices(uuid[]), admin_mark_invoice_paid(uuid), admin_forfeit_stack(uuid, boolean), admin_late_claim(uuid, uuid, text), admin_make_invoice(uuid),
+  admin_stacks(), admin_stack_detail(uuid), admin_sale_detail(uuid), admin_buyers() to authenticated;
 
 -- close sales on the minute even when nobody has the site open (Supabase's pg_cron; skipped where it isn't available)
 do $$ begin
