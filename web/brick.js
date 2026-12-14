@@ -25,7 +25,8 @@
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
   function money(c) { c = Math.round(c || 0); var n = Math.abs(c); return (c < 0 ? "-" : "") + "$" + Math.floor(n / 100).toLocaleString("en-US") + "." + String(n % 100).padStart(2, "0"); }
   function cents(c) { return c < 100 && c % 100 ? c + "¢" : money(c).replace(/\.00$/, ""); }
-  function imgUrl(p) { if (!p) return ""; if (/^https?:\/\//.test(p)) return p; return cfg.supabaseUrl + "/storage/v1/object/public/card-photos/" + p.split("/").map(encodeURIComponent).join("/"); }
+  function imgUrl(p) { if (!p) return ""; p = String(p).replace(/#.*$/, ""); if (/^https?:\/\//.test(p)) return p; return cfg.supabaseUrl + "/storage/v1/object/public/card-photos/" + p.split("/").map(encodeURIComponent).join("/"); }
+  function pic(p, alt, fit) { return window.BBCrop ? BBCrop.html(p, imgUrl, alt, fit) : '<img src="' + esc(imgUrl(p)) + '" alt="' + esc(alt || "") + '" loading="lazy">'; }
   function now() { return Date.now() + B.offset; }
   function errText(e) {
     var m = (e && (e.message || e.error_description || e.msg)) || String(e || "");
@@ -59,7 +60,7 @@
   var B = {
     session: null, profile: null, brick: null, settings: null, sales: [], offset: 0,
     tab: ls("bk-tab") || "open", sale: null, cards: [], boards: [], board: null, zoom: false, page: 0, modal: null,
-    pending: null, archiveQ: "", archive: [], view: +(ls("bk-view") || 0), quick: ls("bk-quick") === "1", flip: {},
+    pending: null, archiveQ: "", archive: [], view: +(ls("bk-view") || 0), zview: ls("bk-zview") || "photo", quick: ls("bk-quick") === "1", flip: {},
     lastStates: {}, authMode: "in", browse: ls("bk-browse") === "1", publicHandle: ""
   };
 
@@ -93,8 +94,11 @@
     var map = {}; B.boards = [];
     B.cards.forEach(function (c) { if (!map[c.board_id]) { map[c.board_id] = { id: c.board_id, num: c.board_num, cards: [] }; B.boards.push(map[c.board_id]); } map[c.board_id].cards.push(c); });
     B.boards.sort(function (a, b) { return a.num - b.num; });
-    B.boards.forEach(function (b) { b.cards.sort(function (x, y) { return x.spot - y.spot; }); });
+    B.boards.forEach(function (b) { b.cards.sort(function (x, y) { return x.spot - y.spot; }); b.photo = window.BBCrop ? BBCrop.boardPhoto(b.cards.map(function (x) { return x.front; })) : null; });
   }
+  // a board made from one photo (a binder page): the photo itself, with each card as a tap spot
+  function spotStyle(c) { var b = BBCrop.parse(c.front); return 'left:' + (b.x * 100).toFixed(2) + '%;top:' + (b.y * 100).toFixed(2) + '%;width:' + (b.w * 100).toFixed(2) + '%;height:' + (b.h * 100).toFixed(2) + '%'; }
+  function photoMode(b) { return !!(b && b.photo) && B.zview !== "cards"; }
   function detectOutbid(prev, next) {
     if (!prev || !next) return;
     var was = {}; (prev.claims || []).forEach(function (k) { was[k.id] = k.state; });
@@ -241,7 +245,7 @@
     var st = cardState(c), s = B.sale, open = s.state === "open";
     var quick = big && B.quick && open && B.session && !(st[0] === "mine");
     return '<div class="ctile st-' + st[0] + '" data-card="' + c.card_id + '"><button class="cimg" data-act="card" data-id="' + c.card_id + '" aria-label="Card ' + c.num + ', ' + esc(st[1]) + '">'
-      + (c.front ? '<img src="' + esc(imgUrl(c.front)) + '" alt="" loading="lazy" draggable="false">' : '<span class="noimg">#' + c.num + '</span>')
+      + (c.front ? pic(c.front, "", "cover") : '<span class="noimg">#' + c.num + '</span>')
       + '<span class="cnum">' + c.num + '</span><span class="cstate">' + esc(st[1]) + '</span></button>'
       + (quick ? '<div class="qbtns">' + (s.format === "full" ? ['F'] : LETTERS).map(function (l) { return '<button class="qb" data-act="pick" data-id="' + c.card_id + '" data-l="' + l + '">' + (l === "F" ? "Full" : l) + '<small>' + cents(letterPrice(s, l)) + '</small></button>'; }).join("") + '</div>' : '')
       + '</div>';
@@ -253,7 +257,10 @@
     if (!boards.length) return h + '<p class="empty">' + (s.state === "upcoming" ? 'The cards appear when the sale opens.' : 'Loading boards…') + '</p>';
     h += '<div class="boardgrid">' + boards.map(function (b, i) {
       var c = cols(s.per_board), mine = b.cards.filter(function (x) { return cardState(x)[0] === "mine"; }).length, bumped = b.cards.filter(function (x) { return x.my_bumped; }).length;
-      return '<button class="bthumb" data-act="board" data-i="' + i + '" style="--c:' + c + '"><span class="bgrid">' + b.cards.map(function (x) { var st = cardState(x)[0]; return '<span class="bcell st-' + st + '">' + (x.front ? '<img src="' + esc(imgUrl(x.front)) + '" alt="" loading="lazy">' : '') + '<i>' + x.num + '</i></span>'; }).join("") + '</span>'
+      if (b.photo) return '<button class="bthumb" data-act="board" data-i="' + i + '"><span class="bphoto" style="aspect-ratio:' + b.photo.r + '"><img src="' + esc(imgUrl(b.photo.src)) + '" alt="Board ' + b.num + ' photo" loading="lazy">'
+        + b.cards.map(function (x) { return '<span class="bspot st-' + cardState(x)[0] + '" style="' + spotStyle(x) + '"><i>' + x.num + '</i></span>'; }).join("") + '</span>'
+        + '<span class="blabel">Board ' + b.num + (mine ? ' · <b class="okc">' + mine + ' yours</b>' : '') + (bumped ? ' · <b class="badc">' + bumped + ' bumped</b>' : '') + '</span></button>';
+      return '<button class="bthumb" data-act="board" data-i="' + i + '" style="--c:' + c + '"><span class="bgrid">' + b.cards.map(function (x) { var st = cardState(x)[0]; return '<span class="bcell st-' + st + '">' + (x.front ? pic(x.front, "", "cover") : '') + '<i>' + x.num + '</i></span>'; }).join("") + '</span>'
         + '<span class="blabel">Board ' + b.num + (mine ? ' · <b class="okc">' + mine + ' yours</b>' : '') + (bumped ? ' · <b class="badc">' + bumped + ' bumped</b>' : '') + '</span></button>';
     }).join("") + '</div>';
     return h;
@@ -266,17 +273,22 @@
   function renderZoom(fromEl) {
     var ov = document.getElementById("overlay"); if (!ov) return;
     if (!B.zoom || B.board == null || !B.boards[B.board]) { ov.innerHTML = ""; document.body.classList.remove("noscroll"); return; }
-    var s = B.sale, b = B.boards[B.board], per = s.per_board, vs = viewSize(per), pages = Math.ceil(b.cards.length / vs);
+    var s = B.sale, b = B.boards[B.board], per = s.per_board, pm = photoMode(b), vs = pm ? b.cards.length : viewSize(per), pages = Math.ceil(b.cards.length / vs);
     if (B.page >= pages) B.page = pages - 1;
     var shown = b.cards.slice(B.page * vs, B.page * vs + vs), c = isPhone() && vs === 6 ? 2 : cols(vs), big = c <= 2;
     var opts = viewOptions(per);
     ov.innerHTML = '<div class="zoom" role="dialog" aria-label="Board ' + b.num + '"><div class="zbar"><button class="btn ghost sm" data-act="unzoom" aria-label="Close board">✕</button><div class="ztitle"><b>Board ' + b.num + '</b> <span class="note">of ' + B.boards.length + (pages > 1 ? ' · cards ' + shown[0].spot + '–' + shown[shown.length - 1].spot + ' of ' + b.cards.length : '') + '</span></div>'
-      + (opts.length > 1 ? '<label class="vsel">Show <select id="viewsize">' + opts.map(function (v) { return '<option value="' + v + '"' + (v === vs ? ' selected' : '') + '>' + v + '</option>'; }).join("") + '</select></label>' : '')
+      + (b.photo ? '<span class="seg" role="group" aria-label="Board view"><button data-act="zmode" data-m="photo" aria-pressed="' + pm + '">Photo</button><button data-act="zmode" data-m="cards" aria-pressed="' + !pm + '">Cards</button></span>' : '')
+      + (!pm && opts.length > 1 ? '<label class="vsel">Show <select id="viewsize">' + opts.map(function (v) { return '<option value="' + v + '"' + (v === vs ? ' selected' : '') + '>' + v + '</option>'; }).join("") + '</select></label>' : '')
       + '</div><div class="zstage" id="zstage"><button class="znav prev" data-act="zprev" aria-label="Previous"' + (B.board === 0 && B.page === 0 ? ' disabled' : '') + '>‹</button>'
-      + '<div class="zgrid' + (big ? ' big' : '') + '" style="--c:' + c + '">' + shown.map(function (x) { return tileHTML(x, big); }).join("") + '</div>'
+      + (pm ? '<div class="zphoto" style="--r:' + b.photo.r + '"><img src="' + esc(imgUrl(b.photo.src)) + '" alt="Board ' + b.num + ' photo" draggable="false">' + b.cards.map(function (x) {
+          var st = cardState(x);
+          return '<button class="zspot st-' + st[0] + '" data-act="card" data-id="' + x.card_id + '" style="' + spotStyle(x) + '" aria-label="Card ' + x.num + ', ' + esc(st[1]) + '"><span class="cnum">' + x.num + '</span>' + (st[0] !== "open" ? '<span class="cstate">' + esc(st[1]) + '</span>' : '') + '</button>';
+        }).join("") + '</div>'
+        : '<div class="zgrid' + (big ? ' big' : '') + '" style="--c:' + c + '">' + shown.map(function (x) { return tileHTML(x, big); }).join("") + '</div>')
       + '<button class="znav next" data-act="znext" aria-label="Next"' + (B.board === B.boards.length - 1 && B.page === pages - 1 ? ' disabled' : '') + '>›</button></div>'
       + (pages > 1 ? '<div class="dots">' + Array.from({ length: pages }, function (_, k) { return '<span class="' + (k === B.page ? 'on' : '') + '"></span>'; }).join("") + '</div>' : '')
-      + '<p class="note zhint">' + (s.state === "open" ? 'Tap a card to claim it. Swipe for the next ' + (pages > 1 ? 'cards' : 'board') + '.' : 'This sale is closed.') + (big && s.state === "open" ? ' <label class="qtog"><input type="checkbox" id="quick"' + (B.quick ? ' checked' : '') + '> Quick claim buttons</label>' : '') + '</p></div>';
+      + '<p class="note zhint">' + (s.state === "open" ? (pm ? 'Tap a card on the photo to zoom in and claim it.' : 'Tap a card to claim it.') + ' Swipe for the next ' + (pages > 1 ? 'cards' : 'board') + '.' : 'This sale is closed.') + (big && s.state === "open" ? ' <label class="qtog"><input type="checkbox" id="quick"' + (B.quick ? ' checked' : '') + '> Quick claim buttons</label>' : '') + '</p></div>';
     document.body.classList.add("noscroll");
     var z = ov.querySelector(".zoom");
     if (fromEl && z && z.animate) {
@@ -285,11 +297,11 @@
     }
   }
   function zoomStep(d) {
-    var s = B.sale, b = B.boards[B.board], vs = viewSize(s.per_board), pages = Math.ceil(b.cards.length / vs);
+    var s = B.sale, b = B.boards[B.board], vsOf = function (x) { return photoMode(x) ? x.cards.length : viewSize(s.per_board); }, pages = Math.ceil(b.cards.length / vsOf(b));
     if (d > 0) { if (B.page < pages - 1) B.page++; else if (B.board < B.boards.length - 1) { B.board++; B.page = 0; } else return; }
-    else { if (B.page > 0) B.page--; else if (B.board > 0) { B.board--; B.page = Math.ceil(B.boards[B.board].cards.length / vs) - 1; } else return; }
+    else { if (B.page > 0) B.page--; else if (B.board > 0) { B.board--; B.page = Math.ceil(B.boards[B.board].cards.length / vsOf(B.boards[B.board])) - 1; } else return; }
     renderZoom();
-    var g = document.querySelector(".zgrid"); if (g && g.animate) g.animate([{ transform: "translateX(" + (d > 0 ? 40 : -40) + "px)", opacity: 0.3 }, { transform: "none", opacity: 1 }], { duration: 180 });
+    var g = document.querySelector(".zgrid,.zphoto"); if (g && g.animate) g.animate([{ transform: "translateX(" + (d > 0 ? 40 : -40) + "px)", opacity: 0.3 }, { transform: "none", opacity: 1 }], { duration: 180 });
   }
 
   /* ---------- card + claim ---------- */
@@ -316,8 +328,8 @@
     var c = cardById(B.modal.id), s = B.sale; if (!c) { B.modal = null; ov.innerHTML = ""; return; }
     var st = cardState(c), b = boardOf(c), flipped = !!B.flip[c.card_id], letters = s.format === "full" ? ["F"] : LETTERS;
     var h = '<div class="mback" data-act="mclose"></div><div class="mcard" role="dialog" aria-label="Card ' + c.num + '"><button class="btn ghost sm mx" data-act="mclose" aria-label="Close">✕</button>'
-      + '<div class="flipwrap"><div class="flipper' + (flipped ? ' flipped' : '') + '"><div class="face front">' + (c.front ? '<img src="' + esc(imgUrl(c.front)) + '" alt="Card ' + c.num + ' front">' : '<span class="noimg">#' + c.num + '</span>') + '</div>'
-      + '<div class="face back">' + (c.back ? '<img src="' + esc(imgUrl(c.back)) + '" alt="Card ' + c.num + ' back">' : '<span class="noimg">No back photo</span>') + '</div></div><span class="cnum big">' + c.num + '</span></div>'
+      + '<div class="flipwrap"><div class="flipper' + (flipped ? ' flipped' : '') + '"><div class="face front">' + (c.front ? pic(c.front, "Card " + c.num + " front") : '<span class="noimg">#' + c.num + '</span>') + '</div>'
+      + '<div class="face back">' + (c.back ? pic(c.back, "Card " + c.num + " back") : '<span class="noimg">No back photo</span>') + '</div></div><span class="cnum big">' + c.num + '</span></div>'
       + '<div class="minfo"><div class="row2"><b>Card #' + c.num + ' · board ' + b.num + '</b><button class="btn sm" data-act="flip">' + (flipped ? 'Show front' : 'Flip to back') + '</button></div>'
       + (c.title ? '<p class="note">' + esc(c.title) + '</p>' : '')
       + '<p class="leadline st-' + st[0] + '">' + (c.lead_letter ? (c.lead_mine ? 'You’re leading with <b>' + c.lead_letter + '</b>' : 'Top claim: <b>' + c.lead_letter + '</b> by @' + esc(c.lead_handle || "") + (c.being_claimed ? ' (being claimed)' : '')) : 'No claims yet.') + (c.board_c_handle && c.lead_letter !== "C" ? ' · C cleanup on this board: @' + esc(c.board_c_handle) : '') + '</p>';
@@ -401,7 +413,7 @@
     if (bumped.length) h += '<h3 class="sub bad">Bumped (' + bumped.length + ')</h3><div class="clist2">' + bumped.map(function (k) { return claimRow(k, true); }).join("") + '</div>';
     h += '<h3 class="sub">Leading now (' + leading.length + ')</h3>' + (leading.length ? '<div class="clist2">' + leading.map(function (k) { return claimRow(k, false); }).join("") + '</div>' : '<p class="empty">No live claims. Head to Open Stacks to start building.</p>');
     var won = st ? st.won : [], items = st ? st.items : [];
-    if (won.length || items.length) h += '<h3 class="sub">In your Brick (' + (won.length + items.length) + ')</h3><div class="clist2">' + won.map(function (w) { return '<div class="crow"><span class="thumb">' + (w.front ? '<img src="' + esc(imgUrl(w.front)) + '" alt="">' : '') + '</span><span class="grow"><b>#' + w.num + (w.title ? ' · ' + esc(w.title) : '') + '</b><small>' + esc(w.sale) + ' · board ' + w.post + '</small></span><span class="chip ok">' + (w.letter === "L" ? "Leftover" : "Won · " + esc(w.letter)) + '</span><span class="price">' + money(w.cents) + '</span></div>'; }).join("")
+    if (won.length || items.length) h += '<h3 class="sub">In your Brick (' + (won.length + items.length) + ')</h3><div class="clist2">' + won.map(function (w) { return '<div class="crow"><span class="thumb">' + (w.front ? pic(w.front, "", "cover") : '') + '</span><span class="grow"><b>#' + w.num + (w.title ? ' · ' + esc(w.title) : '') + '</b><small>' + esc(w.sale) + ' · board ' + w.post + '</small></span><span class="chip ok">' + (w.letter === "L" ? "Leftover" : "Won · " + esc(w.letter)) + '</span><span class="price">' + money(w.cents) + '</span></div>'; }).join("")
       + items.map(function (i) { return '<div class="crow"><span class="thumb"></span><span class="grow"><b>' + esc(i.label) + '</b><small>From your X stack</small></span><span class="price">' + money(i.cents) + '</span></div>'; }).join("") + '</div>';
     h += '<div class="panel pubrow"><label class="autoread"><input type="checkbox" id="pubstack"' + (p.public_stack ? ' checked' : '') + '> Make my Brick public</label>' + (p.public_stack ? '<span class="note">Share: <a href="#u=' + encodeURIComponent(p.handle) + '">' + esc(location.origin + location.pathname) + '#u=' + esc(p.handle) + '</a></span>' : '<span class="note">Private: only you can see it.</span>') + '</div>';
     return h;
@@ -416,7 +428,7 @@
   }
   function claimRow(k, bumped) {
     var cl = k.closes_at ? Date.parse(k.closes_at) - now() : 0;
-    return '<div class="crow' + (bumped ? ' bumped' : '') + '"><span class="thumb">' + (k.front ? '<img src="' + esc(imgUrl(k.front)) + '" alt="">' : '') + '</span><span class="grow"><b>#' + k.num + ' · ' + (k.letter === "C" ? "C cleanup (board " + k.post + ")" : k.letter) + (k.title ? ' · ' + esc(k.title) : '') + '</b><small>' + esc(k.sale) + ' · board ' + k.post + ' · closes in ' + fmtLeft(cl) + (k.letter === "C" ? ' · ' + k.c_cards + ' card' + (k.c_cards === 1 ? '' : 's') + ' still unclaimed' : '') + '</small></span>'
+    return '<div class="crow' + (bumped ? ' bumped' : '') + '"><span class="thumb">' + (k.front ? pic(k.front, "", "cover") : '') + '</span><span class="grow"><b>#' + k.num + ' · ' + (k.letter === "C" ? "C cleanup (board " + k.post + ")" : k.letter) + (k.title ? ' · ' + esc(k.title) : '') + '</b><small>' + esc(k.sale) + ' · board ' + k.post + ' · closes in ' + fmtLeft(cl) + (k.letter === "C" ? ' · ' + k.c_cards + ' card' + (k.c_cards === 1 ? '' : 's') + ' still unclaimed' : '') + '</small></span>'
       + '<span class="chip ' + (bumped ? 'bad' : 'ok') + '">' + (bumped ? 'Bumped' : 'Leading') + '</span><span class="price">' + money(k.letter === "C" ? k.cents * k.c_cards : k.cents) + '</span>'
       + (bumped ? '<button class="btn sm primary" data-act="goto" data-sale="' + k.sale_id + '" data-card="' + k.card_id + '">Raise</button>' : '<button class="btn sm ghost" data-act="goto" data-sale="' + k.sale_id + '" data-card="' + k.card_id + '">View</button>') + '</div>';
   }
@@ -431,7 +443,7 @@
     var r = await sb.rpc("brick_archive", { p_q: B.archiveQ }); B.archive = r.data || [];
     var el = document.getElementById("alist"); if (!el) return;
     el.innerHTML = B.archive.length ? B.archive.map(function (c) {
-      return '<article class="atile"><span class="aimg">' + (c.front ? '<img src="' + esc(imgUrl(c.front)) + '" alt="" loading="lazy">' : '') + '</span><b>' + esc(c.title || ("Card #" + c.num)) + '</b><small>' + esc(c.details || c.sale) + '</small><div class="row2"><span class="price">' + money(c.cents) + '</span>'
+      return '<article class="atile"><span class="aimg">' + (c.front ? pic(c.front, "", "cover") : '') + '</span><b>' + esc(c.title || ("Card #" + c.num)) + '</b><small>' + esc(c.details || c.sale) + '</small><div class="row2"><span class="price">' + money(c.cents) + '</span>'
         + (B.session ? '<span class="abtns"><button class="btn sm primary" data-act="buy" data-id="' + c.card_id + '" data-ship="0">Add to my Brick</button><button class="btn sm" data-act="buy" data-id="' + c.card_id + '" data-ship="1">Ship it now</button></span>' : '<button class="btn sm" data-act="tab" data-tab="account">Sign in to buy</button>') + '</div></article>';
     }).join("") : '<p class="empty">' + (B.archiveQ ? 'No leftovers match “' + esc(B.archiveQ) + '”.' : 'The archive is empty right now.') + '</p>';
   }
@@ -491,7 +503,7 @@
   }
   async function showPublic(el) {
     var r = await sb.rpc("public_brick", { p_handle: B.publicHandle }), d = r.data;
-    el.innerHTML = '<div class="row2"><button class="btn ghost sm" data-act="leave-public">← Back</button></div>' + (d ? '<h2 class="sec">@' + esc(d.handle) + '’s Brick' + (d.spot ? ' · spot ' + esc(d.spot) : '') + '</h2><div class="archgrid">' + (d.cards || []).map(function (c) { return '<article class="atile"><span class="aimg">' + (c.front ? '<img src="' + esc(imgUrl(c.front)) + '" alt="">' : '') + '</span><small>' + esc(c.sale) + ' · #' + c.num + ' · ' + esc(c.letter || "") + '</small></article>'; }).join("") + '</div>' : '<p class="empty">That Brick is private or doesn’t exist.</p>');
+    el.innerHTML = '<div class="row2"><button class="btn ghost sm" data-act="leave-public">← Back</button></div>' + (d ? '<h2 class="sec">@' + esc(d.handle) + '’s Brick' + (d.spot ? ' · spot ' + esc(d.spot) : '') + '</h2><div class="archgrid">' + (d.cards || []).map(function (c) { return '<article class="atile"><span class="aimg">' + (c.front ? pic(c.front, "", "cover") : '') + '</span><small>' + esc(c.sale) + ' · #' + c.num + ' · ' + esc(c.letter || "") + '</small></article>'; }).join("") + '</div>' : '<p class="empty">That Brick is private or doesn’t exist.</p>');
   }
 
   /* ---------- events ---------- */
@@ -515,6 +527,7 @@
     else if (a === "sale") { await openSale(id); }
     else if (a === "back") { B.sale = null; B.cards = []; B.boards = []; renderMain(); }
     else if (a === "board") { openBoard(+t.getAttribute("data-i"), t); }
+    else if (a === "zmode") { B.zview = t.getAttribute("data-m"); ls("bk-zview", B.zview); B.page = 0; renderZoom(); }
     else if (a === "unzoom") { B.zoom = false; renderZoom(); renderMain(); }
     else if (a === "zprev") zoomStep(-1);
     else if (a === "znext") zoomStep(1);

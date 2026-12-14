@@ -182,6 +182,59 @@ const gotIt = (page) => page.waitForSelector(".gotit .gt", { timeout: 8000 }).th
   ok((await A.textContent("#main")).includes("Seller test drop"), "buyers see the new sale live in Open Stacks");
   await S.screenshot({ path: path.join(__dirname, "shot-seller-sale.png"), fullPage: true });
 
+  // Binder pages: each photo is a board, each card on it a spot
+  const pagePhotos = [], drawn = [];
+  for (let n = 1; n <= 2; n++) {
+    const p = path.join(__dirname, `shot-page-${n}.png`);
+    const res = await S.evaluate((n) => {
+      const W = 848, H = 1100, c = document.createElement("canvas"); c.width = W; c.height = H; const x = c.getContext("2d");
+      x.fillStyle = "#ecebe6"; x.fillRect(0, 0, W, H); x.strokeStyle = "#333"; x.lineWidth = 4;
+      for (let i = 1; i < 3; i++) { x.beginPath(); x.moveTo(i * W / 3 + 6, 0); x.lineTo(i * W / 3 - 4, H); x.stroke(); x.beginPath(); x.moveTo(0, i * H / 3 - 5); x.lineTo(W, i * H / 3 + 3); x.stroke(); }
+      const boxes = [];
+      for (let k = 0; k < 9; k++) {
+        const cw = 190, ch = 265, cx = (k % 3) * W / 3 + (W / 3 - cw) / 2 + ((k * 7) % 11) - 5, cy = Math.floor(k / 3) * H / 3 + (H / 3 - ch) / 2 + 10;
+        x.fillStyle = `hsl(${(k * 40 + n * 20) % 360} 60% 40%)`; x.fillRect(cx, cy, cw, ch);
+        x.fillStyle = "#fff"; x.font = "bold 70px Arial"; x.fillText(String(k + 1), cx + 70, cy + 160); boxes.push([cx / W, cy / H, cw / W, ch / H]);
+      }
+      return { url: c.toDataURL("image/png"), boxes };
+    }, n);
+    require("fs").writeFileSync(p, Buffer.from(res.url.split(",")[1], "base64")); pagePhotos.push(p); drawn.push(res.boxes);
+  }
+  await S.click('[data-bk="list"]'); await S.waitForSelector('[data-bk="create"]');
+  await S.click('[data-bk="create"]'); await S.waitForSelector('[data-wz="name"]');
+  await S.fill('[data-wz="name"]', "Page test drop"); await S.fill('[data-wz="opens"]', openET);
+  await S.click('[data-bk="layout"][data-v="page"]');
+  ok((await S.locator('[data-wz="per"]').count()) === 0 && (await S.locator('[data-wz="pairs"]').count()) === 0, "binder-page mode hides cards-per-board and front/back pairing");
+  await S.setInputFiles("#bk-files", pagePhotos);
+  await S.waitForFunction(() => document.querySelectorAll(".pgbox").length === 18 && !document.querySelector(".pgwait"), null, { timeout: 15000 });
+  ok((await S.textContent("#main")).includes("2 photos → 2 boards, 18 cards"), "two page photos become 2 boards of 9 cards, numbered 1–18 on the photos");
+  await S.click('[data-bk="save-sale"]');
+  await S.waitForFunction(() => /Published Page test drop: 18 cards on 2 boards\./.test((document.getElementById("toast") || {}).textContent || ""), null, { timeout: 20000 });
+  const pg = await pool.query("select c.num, c.spot, b.num as board, c.front_path, s.per_board from sale_cards c join boards b on b.id = c.board_id join sales s on s.id = c.sale_id where s.name = 'Page test drop' order by c.num");
+  const fr = pg.rows.map((r) => { const m = /^(.*)#box=([\d.]+),([\d.]+),([\d.]+),([\d.]+),([\d.]+)$/.exec(r.front_path); return m && { src: m[1], b: [+m[2], +m[3], +m[4], +m[5]] }; });
+  ok(pg.rows.length === 18 && fr.every(Boolean) && pg.rows[9].board === 2 && pg.rows[9].spot === 1 && pg.rows[0].per_board === 9 && fr[0].src === fr[8].src && fr[0].src !== fr[9].src, "each card points at its board's one photo plus its box (card 10 is spot 1 on board 2)");
+  const err = Math.max(...fr.map((f, i) => { const d = drawn[Math.floor(i / 9)][i % 9]; return Math.max(Math.abs(f.b[0] + f.b[2] / 2 - (d[0] + d[2] / 2)), Math.abs(f.b[1] + f.b[3] / 2 - (d[1] + d[3] / 2)), Math.abs(f.b[2] - d[2]) / 2, Math.abs(f.b[3] - d[3]) / 2); }));
+  ok(err < 0.03, "the card finder boxes each card on the page (worst miss " + (err * 100).toFixed(1) + "% of the photo)");
+  // the buyer side (same browser profile, so the uploaded photos load)
+  const P = await S.context().newPage();
+  await P.goto(base + "/brick.html"); await P.waitForSelector('.bk-tabs, #auth, .auth', { timeout: 15000 });
+  if (await P.getByText("Browse the boards").count()) await P.getByText("Browse the boards").click();
+  await P.click('[data-act="tab"][data-tab="open"]');
+  await P.click('.salecard:has-text("Page test drop")'); await P.waitForSelector(".bphoto");
+  ok((await P.locator(".bthumb .bphoto").count()) === 2 && (await P.locator(".bspot").count()) === 18, "buyers see each board as the photo itself, with all 18 cards marked on it");
+  await P.waitForFunction(() => [...document.querySelectorAll(".bphoto img")].every((i) => i.complete && i.naturalWidth > 0));
+  await P.click(".bthumb >> nth=1"); await P.waitForSelector(".zphoto");
+  ok((await P.locator(".zspot").count()) === 9 && (await P.textContent(".ztitle")).includes("Board 2"), "tapping a board opens its photo with 9 tappable cards");
+  await P.screenshot({ path: path.join(__dirname, "shot-page-board.png") });
+  await P.click('.zspot:has(.cnum:text-is("12"))'); await P.waitForSelector(".face.front svg.crop");
+  ok((await P.locator(".face.front svg.crop image").getAttribute("href")).includes(fr[11].src.split("/").pop()), "tapping card 12 on the photo zooms in on just that card");
+  await P.screenshot({ path: path.join(__dirname, "shot-page-card.png") });
+  await P.keyboard.press("Escape"); await P.waitForTimeout(300);
+  if (await P.locator(".modal, [data-act=\"close\"]").count()) await P.evaluate(() => { const b = document.querySelector('[data-act="close"]'); if (b) b.click(); });
+  await P.click('[data-act="zmode"][data-m="cards"]'); await P.waitForSelector(".zgrid .ctile svg.crop");
+  ok((await P.locator(".zgrid .ctile").count()) >= 4, "“Cards” shows the same board as separate card tiles cut from the photo");
+  await P.close();
+
   // manage a closed sale: claims by card, late claim on a leftover
   await S.click('[data-bk="list"]'); await S.waitForSelector('[data-bk="open-sale"]');
   await S.click(`tr:has-text("$2 box · Friday") [data-bk="open-sale"]`); await S.waitForSelector(".mcell");

@@ -70,7 +70,8 @@
     K.wiz = {
       name: from ? from.name + " (copy)" : "", format: src.format || "split", seller_id: src.seller_id || "", event_id: src.event_id || "",
       a: src.price_a_cents != null ? src.price_a_cents : 200, b: src.price_b_cents != null ? src.price_b_cents : 100, c: src.price_c_cents != null ? src.price_c_cents : 50, d: src.price_d_cents != null ? src.price_d_cents : 50, full: src.price_full_cents != null ? src.price_full_cents : 1000,
-      per: src.per_board || 9, opens: t.opens, closes: t.closes, publish: true, pairs: src.pairs != null ? src.pairs : true, files: [], items: [], busy: false, msg: ""
+      per: src.per_board || 9, opens: t.opens, closes: t.closes, publish: true, pairs: src.pairs != null ? src.pairs : true, files: [], items: [], busy: false, msg: "",
+      layout: src.layout || "single", rows: src.rows || 3, cols: src.cols || 3, pages: []
     };
   }
   function preset(cents) {
@@ -79,11 +80,59 @@
     w.per = gridFor(cents);
   }
   function wizItems() {   // fronts and backs, paired in file order (scanner: file 1 front, file 2 back)
+    if (K.wiz.layout === "page") { wizPages(); return; }
     var w = K.wiz, files = w.files.slice().sort(function (a, b) { return NAT(a.webkitRelativePath || a.name, b.webkitRelativePath || b.name); }), out = [];
     if (w.pairs) for (var i = 0; i < files.length; i += 2) out.push({ front: files[i], back: files[i + 1] || null });
     else files.forEach(function (f) { out.push({ front: f, back: null }); });
     out.forEach(function (it) { it.fu = URL.createObjectURL(it.front); it.bu = it.back ? URL.createObjectURL(it.back) : ""; });
     w.items = out;
+  }
+  /* binder-page photos: each photo is one board, each card on it a spot */
+  function wizPages() {
+    var w = K.wiz, have = {};
+    w.pages.forEach(function (pg) { have[pg.key] = pg; });
+    var files = w.files.slice().sort(function (a, b) { return NAT(a.webkitRelativePath || a.name, b.webkitRelativePath || b.name); });
+    var keyOf = function (f) { return (f.webkitRelativePath || f.name) + "|" + f.size + "|" + f.lastModified; }, live = {};
+    files.forEach(function (f) { live[keyOf(f)] = 1; });
+    var kept = w.pages.filter(function (pg) { return live[pg.key]; });   // keep the seller's order, add new photos after
+    w.pages = kept.concat(files.filter(function (f) { return !have[keyOf(f)]; }).map(function (f) { return { key: keyOf(f), file: f, url: URL.createObjectURL(f), boxes: null, W: 0, H: 0, rows: w.rows, cols: w.cols }; }));
+    w.pages.forEach(function (pg) { if (!pg.boxes && !pg.loading) findOnPage(pg); });
+  }
+  async function findOnPage(pg, rows, cols) {
+    pg.loading = true;
+    try {
+      var im = pg.img; if (!im) { im = new Image(); im.src = pg.url; await im.decode(); pg.img = im; pg.W = im.naturalWidth; pg.H = im.naturalHeight; }
+      if (rows) { pg.rows = rows; pg.cols = cols; }
+      pg.boxes = window.BBCrop.pageCards(im, pg.rows, pg.cols);
+    } catch (e) { pg.boxes = []; pg.err = "Couldn’t open this photo."; }
+    pg.loading = false;
+    if (K.view === "create" && K.wiz && K.wiz.pages.indexOf(pg) >= 0) renderWizard();
+  }
+  function pagesHTML() {
+    var w = K.wiz, n = 0, total = w.pages.reduce(function (t, pg) { return t + (pg.boxes ? pg.boxes.length : 0); }, 0);
+    return '<div class="row2"><b>' + w.pages.length + ' photo' + (w.pages.length === 1 ? '' : 's') + ' → ' + w.pages.length + ' board' + (w.pages.length === 1 ? '' : 's') + ', ' + total + ' cards</b><span class="note">Each photo is a board. Check the boxes sit on the cards; numbers follow this order.</span></div>'
+      + '<div class="pgrid">' + w.pages.map(function (pg, i) {
+        var boxes = pg.boxes || [], start = n; n += boxes.length;
+        return '<div class="pgcard"><div class="bpvh">Board ' + (i + 1) + (boxes.length ? ' · cards ' + (start + 1) + '–' + (start + boxes.length) : '') + '</div>'
+          + '<div class="pgimg"><img src="' + pg.url + '" alt="Board ' + (i + 1) + ' photo">' + (pg.W ? boxes.map(function (b, k) { return '<span class="pgbox" style="left:' + (b.x / pg.W * 100) + '%;top:' + (b.y / pg.H * 100) + '%;width:' + (b.w / pg.W * 100) + '%;height:' + (b.h / pg.H * 100) + '%"><i>' + (start + k + 1) + '</i></span>'; }).join("") : '') + (pg.loading || !pg.boxes ? '<span class="pgwait">Finding cards…</span>' : '') + '</div>'
+          + (pg.err ? '<p class="warn">' + esc(pg.err) + '</p>' : '')
+          + '<div class="pbtns"><label class="note">Grid <select data-pg="grid" data-i="' + i + '">' + [[2, 2], [2, 3], [3, 3], [3, 4], [4, 4], [4, 5], [5, 5]].map(function (g) { return '<option value="' + g[0] + 'x' + g[1] + '"' + (pg.rows === g[0] && pg.cols === g[1] ? ' selected' : '') + '>' + g[0] + ' × ' + g[1] + '</option>'; }).join("") + '</select></label>'
+          + (window.BBSplit ? '<button class="btn sm" data-bk="pg-adjust" data-i="' + i + '">Adjust boxes</button>' : '')
+          + '<button class="btn sm" data-bk="pg-mv" data-i="' + i + '" data-d="-1" aria-label="Move earlier">‹</button><button class="btn sm" data-bk="pg-mv" data-i="' + i + '" data-d="1" aria-label="Move later">›</button><button class="btn sm danger" data-bk="pg-rm" data-i="' + i + '" aria-label="Remove">✕</button></div></div>';
+      }).join("") + '</div><div id="bk-split"></div>';
+  }
+  function adjustPage(i) {
+    var w = K.wiz, pg = w.pages[i], host = el("bk-split"); if (!pg || !host) return;
+    window.BBSplit.open(pg.file, host, async function (files, meta) {
+      if (!meta || !meta.boxes || !meta.boxes.length) return;
+      var f = Math.min(1, 2400 / Math.max(pg.W, pg.H));
+      pg.boxes = meta.boxes.map(function (b) {   // straight box around each (possibly tilted) card
+        var c = Math.abs(Math.cos(b.a || 0)), s2 = Math.abs(Math.sin(b.a || 0)), bw = b.w * c + b.h * s2, bh = b.w * s2 + b.h * c;
+        return { x: Math.max(0, (b.cx - bw / 2) / f), y: Math.max(0, (b.cy - bh / 2) / f), w: Math.min(pg.W, bw / f), h: Math.min(pg.H, bh / f) };
+      });
+      renderWizard();
+    });
+    host.scrollIntoView({ behavior: "smooth", block: "start" });
   }
   function renderWizard() {
     var w = K.wiz, m = main(); if (!m) return;
@@ -93,15 +142,18 @@
       + '<div class="wide presets"><span class="note">Quick set:</span>' + [[50, "50¢ box"], [100, "$1 box"], [200, "$2 box"], [500, "$5 box"], [1000, "$10+ singles"]].map(function (p) { return '<button class="btn sm" data-bk="preset" data-c="' + p[0] + '">' + p[1] + '</button>'; }).join("") + '</div>'
       + '<label class="field">Claim style<select data-wz="format"><option value="split"' + (w.format === "split" ? ' selected' : '') + '>A / B / C / D split</option><option value="full"' + (w.format === "full" ? ' selected' : '') + '>Full price only</option></select></label>'
       + (w.format === "split" ? pc("a", "A price") + pc("b", "B price") + pc("c", "C price (cleanup, each)") + pc("d", "D price") : pc("full", "Price per card"))
-      + '<label class="field">Cards per board<select data-wz="per">' + [1, 4, 9, 16, 25].map(function (n) { return '<option value="' + n + '"' + (w.per === n ? ' selected' : '') + '>' + n + (n === 1 ? ' (one per board)' : ' (' + colsFor(n) + '×' + colsFor(n) + ')') + '</option>'; }).join("") + '</select></label>'
+      + (w.layout === "page" ? '' : '<label class="field">Cards per board<select data-wz="per">' + [1, 4, 9, 16, 25].map(function (n) { return '<option value="' + n + '"' + (w.per === n ? ' selected' : '') + '>' + n + (n === 1 ? ' (one per board)' : ' (' + colsFor(n) + '×' + colsFor(n) + ')') + '</option>'; }).join("") + '</select></label>')
       + '<label class="field">Claims open (ET)<input type="datetime-local" data-wz="opens" value="' + esc(w.opens) + '"></label><label class="field">Claims close (ET)<input type="datetime-local" data-wz="closes" value="' + esc(w.closes) + '"></label>'
       + (K.sellers.length ? '<label class="field">Seller<select data-wz="seller_id"><option value="">Brick (main shop)</option>' + K.sellers.map(function (s) { return '<option value="' + s.id + '"' + (w.seller_id === s.id ? ' selected' : '') + '>' + esc(s.name) + '</option>'; }).join("") + '</select></label>' : '')
       + (K.events.length ? '<label class="field">Event<select data-wz="event_id"><option value="">No event</option>' + K.events.map(function (s) { return '<option value="' + s.id + '"' + (w.event_id === s.id ? ' selected' : '') + '>' + esc(s.name) + (s.tag ? ' ' + esc(s.tag) : '') + '</option>'; }).join("") + '</select></label>' : '')
       + '</div>'
-      + '<h3>Card scans</h3><div class="drops"><div class="drop" id="bk-drop" tabindex="0" role="button"><b>Upload a folder or many scans</b><br><span class="note">Drop files here, or choose:</span><span class="dropbtns"><button class="btn sm" data-bk="pick-folder">Choose folder</button><button class="btn sm" data-bk="pick-files">Choose files</button></span></div></div>'
+      + '<h3>Card photos</h3><div class="seg wide" role="group" aria-label="Photo type"><button data-bk="layout" data-v="single" aria-pressed="' + (w.layout !== "page") + '">One card per photo</button><button data-bk="layout" data-v="page" aria-pressed="' + (w.layout === "page") + '">Binder pages (each photo is a board)</button></div>'
+      + '<div class="drops"><div class="drop" id="bk-drop" tabindex="0" role="button"><b>Upload a folder or many scans</b><br><span class="note">Drop files here, or choose:</span><span class="dropbtns"><button class="btn sm" data-bk="pick-folder">Choose folder</button><button class="btn sm" data-bk="pick-files">Choose files</button></span></div></div>'
       + '<input type="file" id="bk-folder" webkitdirectory directory multiple hidden><input type="file" id="bk-files" accept="image/*" multiple hidden>'
-      + '<label class="autoread"><input type="checkbox" data-wz="pairs"' + (w.pairs ? ' checked' : '') + '> Front and back scans (file 1 front, file 2 back, and so on)</label>'
-      + (w.items.length ? itemsHTML() : '<p class="note">No scans yet.</p>')
+      + (w.layout === "page" ? '<p class="note">Photograph each binder page or gridded board straight on. Every card on it becomes a spot buyers tap; the photo is the board.</p>'
+        + (w.pages.length ? pagesHTML() : '<p class="note">No photos yet.</p>')
+        : '<label class="autoread"><input type="checkbox" data-wz="pairs"' + (w.pairs ? ' checked' : '') + '> Front and back scans (file 1 front, file 2 back, and so on)</label>'
+        + (w.items.length ? itemsHTML() : '<p class="note">No scans yet.</p>'))
       + '<div class="wzfoot"><label class="autoread"><input type="checkbox" data-wz="publish"' + (w.publish ? ' checked' : '') + '> Publish: show it in Upcoming now and open claims at the open time</label>'
       + '<p class="note" id="wz-msg" role="status">' + esc(w.msg) + '</p><div class="acts"><button class="btn ghost" data-bk="list">Cancel</button><button class="btn primary big" data-bk="save-sale"' + (w.busy ? ' disabled' : '') + '>' + (w.busy ? 'Working…' : w.publish ? 'Create and publish' : 'Save as draft') + '</button></div></div></section>';
   }
@@ -125,6 +177,7 @@
     if (!w.name.trim()) { toast("Name the sale."); return; }
     var opens = etToISO(w.opens), closes = etToISO(w.closes);
     if (!opens || !closes || Date.parse(closes) <= Date.parse(opens)) { toast("Check the open and close times: close must be after open."); return; }
+    if (w.layout === "page") return savePageSale(opens, closes);
     if (!w.items.length) { toast("Add your card scans first."); return; }
     w.busy = true; w.msg = "Creating the sale…"; renderWizard();
     try {
@@ -147,8 +200,33 @@
       var cards = w.items.map(function (it, k) { return { sale_id: sale.id, board_id: boardId[Math.floor(k / w.per) + 1], spot: (k % w.per) + 1, num: k + 1, front_path: paths[k].front, back_path: paths[k].back }; });
       for (var i = 0; i < cards.length; i += 200) { var rc = await sb.from("sale_cards").insert(cards.slice(i, i + 200)); if (rc.error) throw rc.error; }
       if (w.publish) await sb.from("sales").update({ published: true }).eq("id", sale.id);
-      try { localStorage.setItem("bk-sale-defaults", JSON.stringify({ format: w.format, price_a_cents: w.a, price_b_cents: w.b, price_c_cents: w.c, price_d_cents: w.d, price_full_cents: w.full, per_board: w.per, seller_id: w.seller_id, pairs: w.pairs })); } catch (e) {}
+      try { localStorage.setItem("bk-sale-defaults", JSON.stringify({ format: w.format, price_a_cents: w.a, price_b_cents: w.b, price_c_cents: w.c, price_d_cents: w.d, price_full_cents: w.full, per_board: w.per, seller_id: w.seller_id, pairs: w.pairs, layout: "single" })); } catch (e) {}
       toast((w.publish ? "Published " : "Saved ") + sale.name + ": " + cards.length + " card" + (cards.length === 1 ? "" : "s") + " on " + nb + " board" + (nb === 1 ? "" : "s") + ".");
+      K.view = "sale"; K.saleId = sale.id; K.wiz = null; await loadSales(); await loadSaleDetail(); renderSale();
+    } catch (e) { w.busy = false; w.msg = "Couldn’t save: " + (e.message || e); renderWizard(); }
+  }
+
+  async function savePageSale(opens, closes) {
+    var w = K.wiz, sb = X().sb, pages = w.pages.filter(function (pg) { return pg.boxes && pg.boxes.length; });
+    if (!pages.length) { toast(w.pages.length ? "Still finding the cards: try again in a moment." : "Add your binder page photos first."); return; }
+    w.busy = true; w.msg = "Creating the sale…"; renderWizard();
+    try {
+      var per = Math.max.apply(null, pages.map(function (pg) { return pg.boxes.length; }));
+      var row = { name: w.name.trim(), format: w.format, price_a_cents: w.a, price_b_cents: w.b, price_c_cents: w.c, price_d_cents: w.d, price_full_cents: w.full, per_board: per, opens_at: opens, closes_at: closes, published: false, seller_id: w.seller_id || null, event_id: w.event_id || null };
+      var rs = await sb.from("sales").insert(row).select().single(); if (rs.error) throw rs.error;
+      var sale = rs.data, rb = await sb.from("boards").insert(pages.map(function (_, b) { return { sale_id: sale.id, num: b + 1 }; })).select(); if (rb.error) throw rb.error;
+      var boardId = {}; (rb.data || []).forEach(function (x) { boardId[x.num] = x.id; });
+      var paths = new Array(pages.length), next = 0, done = 0;
+      async function worker() {
+        while (next < pages.length) { var k = next++; paths[k] = await X().uploadPhoto(pages[k].file, 2200); done++; var mm = el("wz-msg"); if (mm) mm.textContent = "Uploading photos: " + done + " of " + pages.length + "…"; }
+      }
+      await Promise.all([worker(), worker(), worker()]);
+      var cards = [], num = 0;
+      pages.forEach(function (pg, b) { pg.boxes.forEach(function (bx, k) { num++; cards.push({ sale_id: sale.id, board_id: boardId[b + 1], spot: k + 1, num: num, front_path: window.BBCrop.make(paths[b], bx, pg.W, pg.H), back_path: "" }); }); });
+      for (var i = 0; i < cards.length; i += 200) { var rc = await sb.from("sale_cards").insert(cards.slice(i, i + 200)); if (rc.error) throw rc.error; }
+      if (w.publish) await sb.from("sales").update({ published: true }).eq("id", sale.id);
+      try { localStorage.setItem("bk-sale-defaults", JSON.stringify({ format: w.format, price_a_cents: w.a, price_b_cents: w.b, price_c_cents: w.c, price_d_cents: w.d, price_full_cents: w.full, per_board: w.per, seller_id: w.seller_id, pairs: w.pairs, layout: "page", rows: w.rows, cols: w.cols })); } catch (e) {}
+      toast((w.publish ? "Published " : "Saved ") + sale.name + ": " + cards.length + " cards on " + pages.length + " board" + (pages.length === 1 ? "" : "s") + ".");
       K.view = "sale"; K.saleId = sale.id; K.wiz = null; await loadSales(); await loadSaleDetail(); renderSale();
     } catch (e) { w.busy = false; w.msg = "Couldn’t save: " + (e.message || e); renderWizard(); }
   }
@@ -169,7 +247,7 @@
       + '<div class="salemgr"><section class="panel bkp"><h3>Boards</h3>' + Object.keys(boards).sort(function (a, b) { return a - b; }).map(function (bn) {
         return '<div class="mboard"><div class="bpvh">Board ' + bn + '</div><div class="bpvg" style="--c:' + colsFor(per) + '">' + boards[bn].map(function (c) {
           var lead = c.claims.find(function (k) { return k.leading; }), tag = c.status === "won" ? (c.win_letter + " " + (c.winner || "")) : c.status === "archive" ? "leftover" : c.status === "archive_sold" ? "sold (leftover)" : lead ? lead.letter + " @" + lead.handle : "open";
-          return '<button class="mcell' + (K.pick === c.card_id ? ' on' : '') + (c.status === "won" || lead ? ' taken' : '') + '" data-bk="pick" data-id="' + c.card_id + '">' + (c.front ? '<img src="' + esc(X().imgUrl(c.front)) + '" alt="" loading="lazy">' : '') + '<i>' + c.num + '</i><em>' + esc(tag) + '</em></button>';
+          return '<button class="mcell' + (K.pick === c.card_id ? ' on' : '') + (c.status === "won" || lead ? ' taken' : '') + '" data-bk="pick" data-id="' + c.card_id + '">' + (c.front ? window.BBCrop.html(c.front, X().imgUrl, "", "cover") : '') + '<i>' + c.num + '</i><em>' + esc(tag) + '</em></button>';
         }).join("") + '</div></div>';
       }).join("") + '</section><section class="panel bkp" id="cardpanel">' + cardPanelHTML(s) + '</section></div>';
   }
@@ -178,7 +256,7 @@
     if (!c) return '<h3>Claims by card</h3><p class="note">Tap a card to see every claim on it, ranked (letter first, then the earliest confirm), and to edit its searchable details and storage location.</p>';
     var st = stateOf(s);
     return '<div class="row2"><h3>Card #' + c.num + ' · board ' + c.post + '</h3><button class="btn ghost sm" data-bk="unpick">✕</button></div>'
-      + '<div class="cpimgs">' + (c.front ? '<img src="' + esc(X().imgUrl(c.front)) + '" alt="front">' : '') + (c.back ? '<img src="' + esc(X().imgUrl(c.back)) + '" alt="back">' : '') + '</div>'
+      + '<div class="cpimgs">' + (c.front ? window.BBCrop.html(c.front, X().imgUrl, "front") : '') + (c.back ? window.BBCrop.html(c.back, X().imgUrl, "back") : '') + '</div>'
       + '<p class="note">' + (c.status === "won" ? 'Won by <b>' + esc(c.winner) + '</b> with ' + esc(c.win_letter) + ' for ' + money(c.win_cents) : c.status === "archive" ? 'Leftover in the archive at ' + money(c.archive_cents) : c.status === "archive_sold" ? 'Sold from the archive to ' + esc(c.winner) : 'Open') + '</p>'
       + '<h4>Claims</h4>' + (c.claims.length ? '<ol class="claimlist">' + c.claims.map(function (k) { return '<li class="' + (k.leading ? 'lead' : '') + '"><b>' + k.letter + '</b> @' + esc(k.handle) + (k.spot ? ' (' + esc(k.spot) + ')' : '') + ' <small>' + new Date(k.confirmed_at).toLocaleString() + ' · ' + esc(k.status) + (k.leading ? ' · leading' : '') + '</small></li>'; }).join("") + '</ol>' : '<p class="note">No claims.</p>')
       + '<h4>Details</h4><div class="fields1"><label class="field">Title (what buyers search for)<input id="cp-title" value="' + esc(c.title) + '" placeholder="e.g. 1983 Topps Nolan Ryan"></label><label class="field">More details (player, year, set, card type)<input id="cp-details" value="' + esc(c.details) + '"></label><label class="field">Storage location (only you see this)<input id="cp-loc" value="' + esc(c.location) + '" placeholder="Box 1, Stack A, Tab 12"></label><button class="btn sm" data-bk="save-card">Save details</button></div>'
@@ -203,7 +281,7 @@
       for (var k = 0; k < cards.length; k++) {
         var cx = pad + (k % c) * (cw + gap), cy = head + Math.floor(k / c) * (ch + gap);
         x.fillStyle = "#1a1d27"; x.fillRect(cx, cy, cw, ch);
-        if (cards[k].front) { try { var im = new Image(); im.crossOrigin = "anonymous"; im.src = X().imgUrl(cards[k].front); await im.decode(); var sc = Math.min(cw / im.naturalWidth, ch / im.naturalHeight), iw = im.naturalWidth * sc, ih = im.naturalHeight * sc; x.drawImage(im, cx + (cw - iw) / 2, cy + (ch - ih) / 2, iw, ih); } catch (e) {} }
+        if (cards[k].front) { try { var im = new Image(); im.crossOrigin = "anonymous"; im.src = X().imgUrl(cards[k].front); await im.decode(); var sr = window.BBCrop.srcRect(cards[k].front, im), sc = Math.min(cw / sr.w, ch / sr.h), iw = sr.w * sc, ih = sr.h * sc; x.drawImage(im, sr.x, sr.y, sr.w, sr.h, cx + (cw - iw) / 2, cy + (ch - ih) / 2, iw, ih); } catch (e) {} }
         x.fillStyle = "rgba(7,8,12,.85)"; x.fillRect(cx + 10, cy + 10, 70, 56); x.fillStyle = "#fff"; x.font = "bold 40px Arial"; x.textAlign = "center"; x.fillText(String(cards[k].num), cx + 45, cy + 52); x.textAlign = "left";
       }
       x.fillStyle = "#9a9789"; x.font = "26px Arial"; x.fillText("Claim on " + location.host + " · A " + money(s.price_a_cents) + "  B " + money(s.price_b_cents) + "  C " + money(s.price_c_cents) + "  D " + money(s.price_d_cents), pad, cv.height - 28);
@@ -348,6 +426,10 @@
     else if (a === "mv") { var i = +t.getAttribute("data-i"), j = i + (+t.getAttribute("data-d")), its = K.wiz.items; if (j >= 0 && j < its.length) { var x = its[i]; its[i] = its[j]; its[j] = x; } renderWizard(); }
     else if (a === "rm") { K.wiz.items.splice(+t.getAttribute("data-i"), 1); renderWizard(); }
     else if (a === "save-sale") saveSale();
+    else if (a === "layout") { K.wiz.layout = t.getAttribute("data-v"); wizItems(); renderWizard(); }
+    else if (a === "pg-adjust") adjustPage(+t.getAttribute("data-i"));
+    else if (a === "pg-mv") { var pi = +t.getAttribute("data-i"), pj = pi + (+t.getAttribute("data-d")), pgs = K.wiz.pages; if (pj >= 0 && pj < pgs.length) { var px = pgs[pi]; pgs[pi] = pgs[pj]; pgs[pj] = px; } renderWizard(); }
+    else if (a === "pg-rm") { var gone = K.wiz.pages.splice(+t.getAttribute("data-i"), 1)[0]; K.wiz.files = K.wiz.files.filter(function (f) { return f !== gone.file; }); renderWizard(); }
     else if (a === "open-sale") { K.saleId = id; K.view = "sale"; K.pick = null; await Promise.all([loadSaleDetail(), K.buyers.length ? null : loadBuyers()]); renderSale(); }
     else if (a === "pick") { K.pick = id; var cp = el("cardpanel"); renderSale(); }
     else if (a === "unpick") { K.pick = null; renderSale(); }
@@ -433,6 +515,7 @@
       return;
     }
     if (t.id === "bk-folder" || t.id === "bk-files") { addFiles(t.files); t.value = ""; return; }
+    if (t.getAttribute && t.getAttribute("data-pg") === "grid" && w) { var g = t.value.split("x"), pg = w.pages[+t.getAttribute("data-i")]; if (pg) { w.rows = +g[0]; w.cols = +g[1]; findOnPage(pg, +g[0], +g[1]); } return; }
     if (t.name === "shopmode") { await X().saveSettings({ shop_mode: t.value }); toast(t.value === "brick" ? "Buyers now see Brick Builder." : t.value === "bundles" ? "Buyers now see the bundle shop." : "Buyers choose between Brick Builder and the bundle shop."); X().render(); return; }
     var row = t.closest && t.closest("tr[data-user]");
     if (row && (t.classList.contains("bvip") || t.classList.contains("bblock") || t.classList.contains("blim"))) {

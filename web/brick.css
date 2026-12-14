@@ -44,6 +44,26 @@ button.salecard:hover{transform:translateY(-3px);border-color:rgb(227 185 91 / .
 .bcell img{width:100%;height:100%;object-fit:cover;display:block}
 .bcell i{position:absolute;left:2px;top:2px;font:700 9px/1 var(--f-mono);font-style:normal;background:rgb(0 0 0 / .7);color:#fff;padding:2px 3px;border-radius:3px}
 .bcell.st-mine{box-shadow:0 0 0 2px var(--ok)} .bcell.st-bumped{box-shadow:0 0 0 2px var(--bad)} .bcell.st-led,.bcell.st-won{opacity:.6}
+/* boards made from one photo (binder pages): the photo with each card as a tap spot */
+.crop{display:block;width:100%;height:100%}
+.bphoto{position:relative;display:block;width:100%;border-radius:8px;overflow:hidden;background:#0a0b10}
+.bphoto img{display:block;width:100%;height:100%;object-fit:fill}
+.bspot{position:absolute;border-radius:4px}
+.bspot i{position:absolute;left:3px;top:3px;font:700 10px/1 var(--f-mono);font-style:normal;background:rgb(0 0 0 / .75);color:#fff;padding:2px 4px;border-radius:3px}
+.bspot.st-mine{box-shadow:0 0 0 2px var(--ok),inset 0 0 0 999px rgb(61 220 132 / .14)} .bspot.st-bumped{box-shadow:0 0 0 2px var(--bad)}
+.bspot.st-led,.bspot.st-won{background:rgb(5 6 9 / .45)} .bspot.st-claiming,.bspot.st-locking{box-shadow:0 0 0 2px var(--warn)}
+.zphoto{position:relative;aspect-ratio:var(--r);width:min(100%, calc((100vh - 170px) * var(--r)));margin:0 auto;border-radius:12px;overflow:hidden;background:#0a0b10;box-shadow:0 18px 40px -16px #000;align-self:center}
+.zphoto>img{display:block;width:100%;height:100%;object-fit:fill;user-select:none;-webkit-user-select:none}
+.zspot{position:absolute;padding:0;border:0;background:transparent;border-radius:8px;cursor:pointer;transition:box-shadow .2s,background .2s}
+.zspot:hover,.zspot:focus-visible{box-shadow:0 0 0 2px var(--gold-hi);outline:none}
+.zspot .cnum{left:4px;top:4px;min-width:24px;height:24px;font-size:13px;line-height:24px}
+.zspot .cstate{font-size:10px;padding:4px}
+.zspot.st-mine{box-shadow:0 0 0 3px var(--ok)} .zspot.st-bumped{box-shadow:0 0 0 3px var(--bad)}
+.zspot.st-claiming,.zspot.st-locking{box-shadow:0 0 0 3px var(--warn)}
+.zspot.st-led,.zspot.st-won,.zspot.st-unsold{background:rgb(5 6 9 / .35)}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:9px;overflow:hidden}
+.seg button{background:transparent;color:var(--muted);border:0;padding:6px 11px;font:600 13px var(--f-body,inherit);cursor:pointer}
+.seg button[aria-pressed="true"]{background:rgb(227 185 91 / .16);color:var(--gold-hi)}
 .blabel{font-size:13px;font-weight:600}
 
 /* zoomed board */
