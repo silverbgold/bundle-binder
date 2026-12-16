@@ -24,8 +24,8 @@
   <p>That page doesn’t exist. Try the <a id="shop" href="./">card shop</a> or the <a id="admin" href="./admin.html">seller dashboard</a>.</p>
 </main>
 <script>
-  // Links work from any depth: point them at the site root (/bundle-binder/).
-  var root = (location.pathname.match(/^\/[^\/]+\//) || ["/"])[0];
+  // Links point at the site root: "/" on brickroomhq.com, "/bundle-binder/" on the github.io address.
+  var root = /\.github\.io$/.test(location.hostname) ? (location.pathname.match(/^\/[^\/]+\//) || ["/"])[0] : "/";
   document.getElementById("shop").href = root;
   document.getElementById("admin").href = root + "admin.html";
 </script>
