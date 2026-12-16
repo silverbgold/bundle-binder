@@ -91,7 +91,7 @@ function serve() {
     const srv = http.createServer((req, resp) => {
       const u = new URL(req.url, "http://x");
       if (u.pathname === "/config.js") { resp.writeHead(200, { "Content-Type": "text/javascript" }); return resp.end('window.BB_CONFIG={supabaseUrl:"http://127.0.0.1:9",supabaseAnonKey:"test"};'); }
-      const f = path.join(WEB, path.normalize(u.pathname === "/" ? "/index.html" : u.pathname));
+      const f = path.join(WEB, path.normalize(u.pathname.endsWith("/") ? u.pathname + "index.html" : u.pathname));
       if (!f.startsWith(WEB) || !fs.existsSync(f)) { resp.writeHead(404); return resp.end(); }
       resp.writeHead(200, { "Content-Type": f.endsWith(".js") ? "text/javascript" : f.endsWith(".css") ? "text/css" : "text/html" });
       fs.createReadStream(f).pipe(resp);

@@ -147,7 +147,7 @@ const gotIt = (page) => page.waitForSelector(".gotit .gt", { timeout: 8000 }).th
   ok((await Bp.evaluate(() => document.documentElement.scrollWidth)) <= 390, "fits a phone screen");
 
   /* ---------------- seller side ---------------- */
-  const S = await buyer(browser, base, mock, { path: "/admin.html" });
+  const S = await buyer(browser, base, mock, { path: "/seller/" });
   await S.waitForSelector("#login"); await S.fill("#login input[type=email]", "seller@example.com"); await S.fill("#login input[type=password]", "test-password"); await S.click("#login button[type=submit]");
   await S.waitForSelector('[data-act="tab"][data-tab="sales"]');
   ok((await S.getAttribute('[data-act="tab"][data-tab="sales"]', "aria-pressed")) === "true" && (await S.locator('[data-act="tab"][data-tab="orders"]').count()) === 0, "in Brick mode the dashboard opens on Stack sales (bundle orders tab hidden)");
@@ -242,14 +242,17 @@ const gotIt = (page) => page.waitForSelector(".gotit .gt", { timeout: 8000 }).th
   await S.fill("#inv-name", "Jordan"); await S.fill("#inv-email", "Jordan@Example.com"); await S.click('[data-act="mk-invite"]');
   await S.waitForSelector("#inv-link");
   const link = await S.inputValue("#inv-link"), code = new URL(link).searchParams.get("invite");
-  ok(/admin\.html\?invite=[0-9a-f]{64}$/.test(link) && (await S.textContent("#logins")).includes("Open invites"), "“Create invite link” makes a one-time link and lists it under open invites");
+  ok(/\/seller\/\?invite=[0-9a-f]{64}$/.test(link) && (await S.textContent("#logins")).includes("Open invites"), "“Create invite link” makes a one-time link and lists it under open invites");
   // someone else with the link can't use an invite locked to Jordan's email
-  const Wr = await newBuyer(browser, base, mock, { path: "/admin.html?invite=" + code });
+  const Wr = await newBuyer(browser, base, mock, { path: "/seller/?invite=" + code });
   await Wr.waitForSelector("#invite"); await Wr.fill("#i-email", "mallory@example.com"); await Wr.fill("#i-pass", "password123"); await Wr.fill("#i-pass2", "password123"); await Wr.click('#invite button[type="submit"]');
   await Wr.waitForSelector("text=Invite didn’t work");
   ok((await Wr.textContent("body")).includes("This invite is for jordan@example.com"), "an invite for Jordan's email can't be used by a different email");
   await Wr.context().close();
+  // old links to admin.html (and invites sent before the move) land on /seller with the invite kept
   const J = await newBuyer(browser, base, mock, { path: "/admin.html?invite=" + code });
+  await J.waitForURL(/\/seller\/\?invite=/);
+  ok(new URL(J.url()).pathname === "/seller/" && new URL(J.url()).searchParams.get("invite") === code, "an old admin.html invite link forwards to /seller with the invite kept");
   await J.waitForSelector("#invite");
   ok((await J.textContent("#invite")).includes("Create your seller account"), "the invite link opens “Create your seller account”");
   await J.fill("#i-email", "jordan@example.com"); await J.fill("#i-pass", "password123"); await J.fill("#i-pass2", "password124"); await J.click('#invite button[type="submit"]');
@@ -260,7 +263,7 @@ const gotIt = (page) => page.waitForSelector(".gotit .gt", { timeout: 8000 }).th
   await pool.query("insert into auth.users (id, email) values ($1, 'jordan@example.com') on conflict do nothing", [jid]);
   ok(!!(await q1("select 1 from admins where user_id = '" + jid + "'")) && !(await J.evaluate(() => location.search.includes("invite"))), "the new seller lands in the dashboard as a seller (invite removed from the address)");
   ok(!!(await q1("select 1 from seller_invites where code = '" + code + "' and used_by = '" + jid + "'")), "the invite is marked used by the new seller");
-  const K2 = await newBuyer(browser, base, mock, { path: "/admin.html?invite=" + code });
+  const K2 = await newBuyer(browser, base, mock, { path: "/seller/?invite=" + code });
   await K2.waitForSelector("#invite"); await K2.fill("#i-email", "jordan2@example.com"); await K2.fill("#i-pass", "password123"); await K2.fill("#i-pass2", "password123"); await K2.click('#invite button[type="submit"]');
   await K2.waitForSelector("text=Invite didn’t work");
   ok((await K2.textContent("body")).includes("already been used"), "a used invite link can't be used again");

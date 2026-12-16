@@ -21,13 +21,13 @@
 <body>
 <main>
   <h1>Page not found</h1>
-  <p>That page doesn’t exist. Try the <a id="shop" href="./">card shop</a> or the <a id="admin" href="./admin.html">seller dashboard</a>.</p>
+  <p>That page doesn’t exist. Try the <a id="shop" href="./">card shop</a> or the <a id="admin" href="./seller/">seller dashboard</a>.</p>
 </main>
 <script>
   // Links point at the site root: "/" on brickroomhq.com, "/bundle-binder/" on the github.io address.
   var root = /\.github\.io$/.test(location.hostname) ? (location.pathname.match(/^\/[^\/]+\//) || ["/"])[0] : "/";
   document.getElementById("shop").href = root;
-  document.getElementById("admin").href = root + "admin.html";
+  document.getElementById("admin").href = root + "seller/";
 </script>
 </body>
 </html>

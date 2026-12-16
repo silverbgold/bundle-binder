@@ -91,7 +91,7 @@ const tileButton = (page, name) => page.locator(".tile", { hasText: name }).loca
 
   // Seller sees it, marks it paid
   const S = await newBuyer(browser, base, mock);
-  await S.goto(base + "/admin.html");
+  await S.goto(base + "/seller/");
   await S.fill("#l-email", "seller@example.com"); await S.fill("#l-pass", "test-password"); await S.click('#login button[type="submit"]');
   await S.waitForSelector(".ocard");
   ok((await S.textContent(".ocard")).includes(code) && (await S.textContent(".ocard")).includes("box: RC Box"), "seller dashboard shows the order with the pull-list box");

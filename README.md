@@ -7,7 +7,7 @@ or Cash App / Venmo / PayPal / Zelle, and every order lands in the seller dashbo
 | Part | What it is |
 |---|---|
 | `web/index.html` | The shop buyers use |
-| `web/admin.html` | The seller dashboard (orders, live holds, inventory, settings) |
+| `web/seller/index.html` | The seller dashboard, at `/seller` (orders, live holds, inventory, settings) |
 | `supabase/schema.sql` | The database and all the rules (holds, totals, permissions) |
 | `supabase/functions/` | Two small server functions for Stripe card payments |
 | `migration/` | Your current inventory exported from the claude.ai shop |
@@ -59,7 +59,7 @@ In Supabase open **Project Settings → API** and copy the **Project URL** and t
 Easiest: go to [app.netlify.com/drop](https://app.netlify.com/drop) and drag the **`web` folder** onto the page.
 You get an address like `https://your-shop.netlify.app`. (You can connect your own domain later in Netlify.)
 
-- The shop is that address. The seller dashboard is that address + `/admin.html`.
+- The shop is that address. The seller dashboard is that address + `/seller`.
 - Sign in to the dashboard, open **Settings**, and fill in your shop name, contact, payment usernames, bundles and add-ons.
 - Add cards in **Inventory** (drop photos, or import `migration/inventory-from-claude-shop.csv`).
 
