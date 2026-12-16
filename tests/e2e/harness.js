@@ -92,7 +92,7 @@ function serve() {
       const u = new URL(req.url, "http://x");
       if (u.pathname === "/config.js") { resp.writeHead(200, { "Content-Type": "text/javascript" }); return resp.end('window.BB_CONFIG={supabaseUrl:"http://127.0.0.1:9",supabaseAnonKey:"test"};'); }
       const f = path.join(WEB, path.normalize(u.pathname.endsWith("/") ? u.pathname + "index.html" : u.pathname));
-      if (!f.startsWith(WEB) || !fs.existsSync(f)) { resp.writeHead(404); return resp.end(); }
+      if (!f.startsWith(WEB) || !fs.existsSync(f)) { resp.writeHead(404, { "Content-Type": "text/html" }); return fs.createReadStream(path.join(WEB, "404.html")).pipe(resp); }   // like GitHub Pages
       resp.writeHead(200, { "Content-Type": f.endsWith(".js") ? "text/javascript" : f.endsWith(".css") ? "text/css" : "text/html" });
       fs.createReadStream(f).pipe(resp);
     }).listen(0, () => res({ srv, port: srv.address().port, mock }));

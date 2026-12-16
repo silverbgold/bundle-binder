@@ -50,6 +50,7 @@ Buyers get an invisible "guest" login so their cart can be held.
    **Settings → Seller logins → Create invite link**, and send them the link. They open it, choose an email
    and password, and become a seller. Each link works once and expires after 7 days. If you fill in their
    email, only that email can use it. **Remove** takes a seller's access away.
+4. Run `supabase/stores.sql` after `seller_invites.sql` to give each seller their own store (see **Stores** below).
 
 ### 4. Connect the pages
 In Supabase open **Project Settings → API** and copy the **Project URL** and the **anon public** key into `web/config.js`.
@@ -143,6 +144,24 @@ list by stacking spot, CSV export; buyers with gold star VIP toggle and limit, b
 5. **Invoice emails:** invoices appear in each buyer's account; the dashboard's **Email it** button opens your mail app with
    the invoice filled in. Automatic emails need an email service (for example Resend) and can be added later.
 
+## Stores (one marketplace, a store per seller)
+
+Run `supabase/stores.sql` (after `seller_invites.sql`). Then:
+
+- **Two kinds of login.** *Owners* see and run everything. *Store sellers* see only their own store's stack sales,
+  stacks, invoices and buyers, plus a **My store** tab. Invite either kind from **Settings → Seller logins**; a store invite
+  can make a new store (you type its name) or join an existing one.
+- **My store:** the seller sets the store name, web address, X handle, bio, logo and how buyers pay them (Venmo, Cash App,
+  Zelle, PayPal). Their invoices use those payment details, so buyers pay the store directly.
+- **Buyers** get a **Stores** tab: every store as a profile card, and each store's page shows its live, upcoming and past
+  sales. Each store has a short link, `brickroomhq.com/s/<web address>` (handled by `404.html`). One buyer account works
+  in every store; each store keeps its own stacks and invoices.
+- **The fee:** every invoice a store sends records the site fee (default 3% of the card total, not shipping or deposits).
+  The owner's **Stores** tab shows each store's invoiced total, fee, paid and owed, records fee payments, hides or shows a
+  store, changes the fee rate (applies to new invoices), and edits the owner's own store page (the "house" store, which pays
+  no fee; sales with no store chosen belong to it). A store can't change its own fee or settings, and the database enforces
+  all of this, not only the dashboard.
+
 ## How holds work
 
 - **Adding a card** reserves one copy for that buyer. Other buyers see *"In someone's cart"* and can't add it.
@@ -173,6 +192,6 @@ and buyer stack-code logins.
 
 ## Tests
 
-- `supabase/tests/` — the hold and order rules, run against a real Postgres 16 (`./supabase/tests/run_tests.sh`).
+- `supabase/tests/` — the hold, order, Brick Builder and store rules (each store sees only its own data; the 3% fee), run against a real Postgres 16 (`./supabase/tests/run_tests.sh`).
 - `tests/e2e/` — the real shop and dashboard in a browser with two buyers and a seller, against a real Postgres
   (`cd tests/e2e && npm install && node run.js`, with `PGHOST`/`PGPORT` pointing at a Postgres 16 server).

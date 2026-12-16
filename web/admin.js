@@ -34,15 +34,18 @@
       }
       dropInvite(); toast("Welcome! Your seller account is ready.");
     }
-    var r = await sb.rpc("is_admin");
+    var r = await sb.rpc("my_access");
+    if (r.error && /my_access/.test(r.error.message || "")) r = await sb.rpc("is_admin").then(function (x) { return { data: x.data ? { owner: true, fee_pct: 0, store: null } : null }; });   // before stores.sql is run
     if (!r.data) {
       app.innerHTML = '<div class="wrap"><div class="panel" style="margin-top:40px;display:flex;flex-direction:column;gap:10px"><h2>Not a seller account</h2><p class="note">You’re signed in as ' + esc(user.email || "a buyer") + ', but this account isn’t set up as a seller. In Supabase, run:<br><code>insert into admins values (\'' + esc(user.id) + '\');</code></p><button class="btn" data-act="signout">Sign out</button></div></div>';
       return;
     }
+    A.me = r.data; A.owner = !!r.data.owner; A.store = r.data.store || null;
     await loadAll();
-    if (A.settings && A.settings.shop_mode === "brick" && A.tab === "orders") A.tab = "sales";
+    if (!A.owner) A.tab = "sales";
+    else if (A.settings && A.settings.shop_mode === "brick" && A.tab === "orders") A.tab = "sales";
     render();
-    setInterval(async function () { if (document.hidden) return; if (A.tab === "orders" && !busy()) { await loadOrders(); renderOrders(); } }, 20000);
+    if (A.owner) setInterval(async function () { if (document.hidden) return; if (A.tab === "orders" && !busy()) { await loadOrders(); renderOrders(); } }, 20000);
   }
   function loginView() {
     app.innerHTML = '<div class="wrap"><form class="panel" id="login" style="margin:60px auto;max-width:380px;display:flex;flex-direction:column;gap:12px"><h2>Seller sign in</h2>'
@@ -90,6 +93,7 @@
       sb.from("addons").select("*").order("sort")
     ]);
     A.settings = res[0].data; A.bundles = res[1].data || []; A.addons = res[2].data || [];
+    if (!A.owner) { A.boxesReady = false; return; }   // a store login runs stack sales only
     await Promise.all([loadOrders(), loadCards(), loadBoxes()]);
   }
   async function loadOrders() {
@@ -112,12 +116,21 @@
   function busy() { var a = document.activeElement; return a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName); }
 
   /* ---------- render ---------- */
+  function tabBtn(x) { return '<button data-act="tab" data-tab="' + x[0] + '" aria-pressed="' + (A.tab === x[0]) + '">' + x[1] + '</button>'; }
   function render() {
     var open = A.orders.filter(function (o) { return o.status === "awaiting_payment" || o.status === "paid"; }).length;
+    if (!A.owner) {   // a store login: its own stack sales, stacks, buyers and store page
+      if (["sales", "stacks", "buyers", "mystore"].indexOf(A.tab) < 0) A.tab = "sales";
+      app.innerHTML = '<div class="wrap"><header class="top"><div><div class="eyebrow">Your store on ' + esc(A.settings.brick_name || A.settings.shop_name) + '</div><h1>' + esc(A.store ? A.store.name : "My store") + '</h1></div>'
+        + '<div class="tabs">' + [["sales", "Stack sales"], ["stacks", "Stacks"], ["buyers", "Buyers"], ["mystore", "My store"]].map(tabBtn).join("") + '<button data-act="signout">Sign out</button></div></header><div class="adm" id="main"></div></div>';
+      if (A.tab === "mystore") window.BBStores.renderMine(document.getElementById("main")); else window.BBBrickAdmin.render(A.tab, document.getElementById("main"));
+      return;
+    }
     app.innerHTML = '<div class="wrap"><header class="top"><div><div class="eyebrow">Seller dashboard</div><h1>' + esc(A.settings.shop_name) + '</h1></div>'
-      + '<div class="tabs">' + (brickOn() ? [["sales", "Stack sales"], ["stacks", "Stacks"], ["buyers", "Buyers"]].map(function (x) { return '<button data-act="tab" data-tab="' + x[0] + '" aria-pressed="' + (A.tab === x[0]) + '">' + x[1] + '</button>'; }).join("") : '') + (A.settings.shop_mode === "brick" ? '' : '<button data-act="tab" data-tab="orders" aria-pressed="' + (A.tab === "orders") + '">Orders' + (open ? ' (' + open + ')' : '') + '</button><button data-act="tab" data-tab="inventory" aria-pressed="' + (A.tab === "inventory") + '">Inventory</button>') + (A.boxesReady ? '<button data-act="tab" data-tab="boxes" aria-pressed="' + (A.tab === "boxes") + '">Boxes</button>' : '') + '<button data-act="tab" data-tab="settings" aria-pressed="' + (A.tab === "settings") + '">Settings</button><button data-act="signout">Sign out</button></div></header>'
+      + '<div class="tabs">' + (brickOn() ? [["sales", "Stack sales"], ["stacks", "Stacks"], ["buyers", "Buyers"]].concat(window.BBStores ? [["stores", "Stores"]] : []).map(tabBtn).join("") : '') + (A.settings.shop_mode === "brick" ? '' : '<button data-act="tab" data-tab="orders" aria-pressed="' + (A.tab === "orders") + '">Orders' + (open ? ' (' + open + ')' : '') + '</button><button data-act="tab" data-tab="inventory" aria-pressed="' + (A.tab === "inventory") + '">Inventory</button>') + (A.boxesReady ? '<button data-act="tab" data-tab="boxes" aria-pressed="' + (A.tab === "boxes") + '">Boxes</button>' : '') + '<button data-act="tab" data-tab="settings" aria-pressed="' + (A.tab === "settings") + '">Settings</button><button data-act="signout">Sign out</button></div></header>'
       + '<div class="adm" id="main"></div></div>';
     if (A.tab === "orders") renderOrders(); else if (A.tab === "inventory") renderInventory(); else if (A.tab === "boxes") renderBoxes();
+    else if (A.tab === "stores" && window.BBStores) window.BBStores.renderAll(document.getElementById("main"));
     else if (["sales", "stacks", "buyers"].indexOf(A.tab) >= 0 && window.BBBrickAdmin) window.BBBrickAdmin.render(A.tab, document.getElementById("main"));
     else renderSettings();
   }
@@ -294,19 +307,23 @@
     var el = document.getElementById("main"); if (!el || A.tab !== "settings") return;
     var box = document.getElementById("logins");
     if (!box) { el.insertAdjacentHTML("afterbegin", '<section class="panel" id="logins" style="display:flex;flex-direction:column;gap:12px"><h2>Seller logins</h2><p class="note">Loading…</p></section>'); box = document.getElementById("logins"); }
-    var r = await sb.rpc("seller_logins");
+    var rs = await Promise.all([sb.rpc("seller_logins"), sb.from("sellers").select("id, name").order("name")]), r = rs[0];
     if (r.error) { box.innerHTML = '<h2>Seller logins</h2><p class="warn">Couldn’t load seller logins: ' + esc(r.error.message) + '</p>'; return; }
     var d = r.data || { sellers: [], invites: [] }, fresh = A.newInvite;
-    box.innerHTML = '<h2>Seller logins</h2><p class="note">Everyone here can sign in to this dashboard and run the shop. To add a seller, make an invite link and send it to them (text, email or DM). They open it, choose an email and password, and they’re in. Each link works once and expires in 7 days.</p>'
+    var stores = rs[1].data || [], kind = A.invKind || "store";
+    box.innerHTML = '<h2>Seller logins</h2><p class="note"><b>Owners</b> run the whole site: every store, settings and fees. <b>Store sellers</b> run only their own store: its stack sales, stacks, buyers and payment details. To add someone, make an invite link and send it to them (text, email or DM). They open it, choose an email and password, and they’re in. Each link works once and expires in 7 days.</p>'
       + '<ul class="loginlist">' + d.sellers.map(function (x) {
-        return '<li><span><b>' + esc(x.email || "(account removed)") + '</b>' + (x.name ? ' <span class="note">· ' + esc(x.name) + '</span>' : '') + (x.me ? ' <span class="chip ok">you</span>' : '') + '</span>'
+        return '<li><span><b>' + esc(x.email || "(account removed)") + '</b>' + (x.name ? ' <span class="note">· ' + esc(x.name) + '</span>' : '') + (x.owner === false ? ' <span class="chip acc">store: ' + esc(x.store || "?") + '</span>' : ' <span class="chip">owner</span>') + (x.me ? ' <span class="chip ok">you</span>' : '') + '</span>'
           + (x.me ? '' : '<button class="btn sm danger" data-act="rm-seller" data-id="' + esc(x.user_id) + '">Remove</button>') + '</li>';
       }).join("") + '</ul>'
-      + '<h3>Invite a new seller</h3><div class="cols"><label class="field">Their name (just a note)<input id="inv-name" maxlength="80" placeholder="e.g. Jordan"></label><label class="field">Their email (optional: only this email can use the link)<input id="inv-email" type="email" placeholder="leave blank for anyone with the link"></label></div>'
+      + '<h3>Invite someone</h3><div class="seg" role="group" aria-label="What they can do"><button data-act="inv-kind" data-k="store" aria-pressed="' + (kind === "store") + '">Runs their own store</button><button data-act="inv-kind" data-k="owner" aria-pressed="' + (kind === "owner") + '">Full owner access</button></div>'
+      + '<div class="cols"><label class="field">Their name (just a note)<input id="inv-name" maxlength="80" placeholder="e.g. Jordan"></label><label class="field">Their email (optional: only this email can use the link)<input id="inv-email" type="email" placeholder="leave blank for anyone with the link"></label>'
+      + (kind === "store" ? '<label class="field">Store<select id="inv-store"><option value="">A new store…</option>' + stores.map(function (x) { return '<option value="' + esc(x.id) + '">' + esc(x.name) + '</option>'; }).join("") + '</select></label><label class="field">New store’s name (they can change it later)<input id="inv-store-name" maxlength="60" placeholder="e.g. Jordan’s Cards"></label>' : '') + '</div>'
+      + '<p class="note">' + (kind === "store" ? 'Brick Room keeps ' + ((A.me && A.me.fee_pct) != null ? A.me.fee_pct : 3) + '% of what their buyers pay for cards. They see only their own store.' : 'Owners see and change everything, including fees and other stores.') + '</p>'
       + '<div><button class="btn primary" data-act="mk-invite">Create invite link</button></div>'
       + (fresh ? '<div class="invnew"><b>Send this link to ' + esc(fresh.name || "the new seller") + ':</b><div class="invrow"><input id="inv-link" readonly value="' + esc(inviteLink(fresh.code)) + '"><button class="btn sm" data-act="copy-invite" data-code="' + esc(fresh.code) + '">Copy</button></div><p class="note">Anyone with this link can become a seller until it’s used, so only send it to them.</p></div>' : '')
       + (d.invites.length ? '<h3>Open invites</h3><ul class="loginlist">' + d.invites.map(function (i) {
-        return '<li><span>' + esc(i.name || "Invite") + (i.email ? ' <span class="note">· for ' + esc(i.email) + '</span>' : '') + ' <span class="note">· expires ' + esc(new Date(i.expires_at).toLocaleDateString()) + '</span></span><span class="acts1"><button class="btn sm" data-act="copy-invite" data-code="' + esc(i.code) + '">Copy link</button><button class="btn sm ghost" data-act="cancel-invite" data-code="' + esc(i.code) + '">Cancel</button></span></li>';
+        return '<li><span>' + esc(i.name || "Invite") + (i.kind === "store" ? ' <span class="chip acc">store: ' + esc(i.store || "new") + '</span>' : ' <span class="chip">owner</span>') + (i.email ? ' <span class="note">· for ' + esc(i.email) + '</span>' : '') + ' <span class="note">· expires ' + esc(new Date(i.expires_at).toLocaleDateString()) + '</span></span><span class="acts1"><button class="btn sm" data-act="copy-invite" data-code="' + esc(i.code) + '">Copy link</button><button class="btn sm ghost" data-act="cancel-invite" data-code="' + esc(i.code) + '">Cancel</button></span></li>';
       }).join("") + '</ul>' : '');
   }
   async function copyText(t) {
@@ -586,12 +603,16 @@
     var a = t.getAttribute("data-act"), id = t.getAttribute("data-id");
     if (a === "tab") { A.tab = t.getAttribute("data-tab"); if (A.tab === "orders") await loadOrders(); if (A.tab === "boxes") await loadBoxes(); A.up = ""; render(); }
     else if (a === "mk-invite") {
-      var nm = document.getElementById("inv-name").value, em = document.getElementById("inv-email").value;
-      var ri = await sb.rpc("create_seller_invite", { p_name: nm, p_email: em });
+      var nm = document.getElementById("inv-name").value, em = document.getElementById("inv-email").value, kind = A.invKind || "store";
+      var sid = kind === "store" ? document.getElementById("inv-store").value : "", sname = kind === "store" ? document.getElementById("inv-store-name").value.trim() : "";
+      if (kind === "store" && !sid && !sname) sname = nm.trim() ? nm.trim() + "’s store" : "";
+      if (kind === "store" && !sid && !sname) { toast("Type the new store’s name (or their name)."); return; }
+      var ri = await sb.rpc("create_seller_invite", { p_name: nm, p_email: em, p_kind: kind, p_seller: sid || null, p_store_name: sname });
       if (ri.error) { toast("Couldn’t make the invite: " + ri.error.message); return; }
       A.newInvite = { code: ri.data, name: nm.trim() }; await renderLogins();
       toast((await copyText(inviteLink(ri.data))) ? "Invite link made and copied. Send it to the new seller." : "Invite link made. Copy it below and send it to the new seller.");
     }
+    else if (a === "inv-kind") { A.invKind = t.getAttribute("data-k"); renderLogins(); }
     else if (a === "copy-invite") { toast((await copyText(inviteLink(t.getAttribute("data-code")))) ? "Invite link copied." : "Couldn’t copy: press and hold the link to copy it."); }
     else if (a === "cancel-invite") { var cc = t.getAttribute("data-code"); await sb.rpc("cancel_seller_invite", { p_code: cc }); if (A.newInvite && A.newInvite.code === cc) A.newInvite = null; renderLogins(); toast("Invite cancelled: that link no longer works."); }
     else if (a === "rm-seller") {

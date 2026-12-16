@@ -70,6 +70,12 @@
     B.settings = r.data || { brick_name: "Brick Room", pay: {} };
     document.title = B.settings.brick_name || "Brick Room";
   }
+  async function loadStores() {
+    var r = await sb.rpc("public_stores");
+    if (!r.error) B.stores = r.data || [];
+  }
+  function storeOf(sellerId) { return (B.stores || []).find(function (x) { return sellerId ? x.id === sellerId : x.house; }) || null; }
+  function storeBySlug(slug) { return (B.stores || []).find(function (x) { return x.slug === slug; }) || null; }
   async function loadSales() {
     sb.rpc("close_due_sales").then(function () {}, function () {});
     var r = await sb.rpc("brick_sales");
@@ -144,10 +150,10 @@
   }
 
   /* ---------- page ---------- */
-  var TABS = [["upcoming", "Upcoming"], ["open", "Open Stacks"], ["stack", "My Stack"], ["faq", "FAQ / Help"], ["account", "Account"], ["feedback", "Feedback"]];
+  var TABS = [["upcoming", "Upcoming"], ["open", "Open Stacks"], ["stores", "Stores"], ["stack", "My Stack"], ["faq", "FAQ / Help"], ["account", "Account"], ["feedback", "Feedback"]];
   function render() {
     var s = B.settings || {};
-    if (!B.session && !B.browse && !B.publicHandle) { app.innerHTML = authHTML(true); return; }
+    if (!B.session && !B.browse && !B.publicHandle && !B.storeSlug) { app.innerHTML = authHTML(true); return; }
     var lastCall = B.sales.filter(function (x) { return x.state === "open" && Date.parse(x.closes_at) - now() < 3600000; })[0];
     app.innerHTML = '<div class="topbar" id="topbar">' + totalHTML(true) + '</div>'
       + '<div class="wrap"><header class="top bk-top"><div><div class="eyebrow">BrickElite stack sales</div><h1>' + esc(s.brick_name || "Brick Room") + '</h1><p class="tagline">Build your Brick, one card at a time. Tap, claim and watch your total.</p></div>'
@@ -163,6 +169,7 @@
     if (B.publicHandle) { el.innerHTML = '<p class="note">Loading…</p>'; showPublic(el); return; }
     if (B.tab === "upcoming") el.innerHTML = upcomingHTML();
     else if (B.tab === "open") el.innerHTML = B.sale ? saleHTML() : openHTML();
+    else if (B.tab === "stores") el.innerHTML = B.sale ? saleHTML() : B.storeSlug ? storeHTML() : storesHTML();
     else if (B.tab === "stack") el.innerHTML = B.session ? stackHTML() : authHTML(false);
     else if (B.tab === "faq") el.innerHTML = faqHTML();
     else if (B.tab === "account") el.innerHTML = B.session ? accountHTML() : authHTML(false);
@@ -200,13 +207,18 @@
   function priceLine(s) { return s.format === "full" ? cents(s.price_full_cents) + ' a card' : 'A ' + cents(s.price_a_cents) + ' · B ' + cents(s.price_b_cents) + ' · C ' + cents(s.price_c_cents) + ' · D ' + cents(s.price_d_cents); }
   function upcomingHTML() {
     var list = B.sales.filter(function (s) { return s.state === "upcoming"; }).sort(function (a, b) { return Date.parse(a.opens_at) - Date.parse(b.opens_at); });
-    return '<h2 class="sec">Upcoming Releases</h2>' + (list.length ? '<div class="salegrid">' + list.map(function (s) {
+    return '<h2 class="sec">Upcoming Releases</h2>' + (list.length ? '<div class="salegrid">' + list.map(upCard).join("") + '</div>' : '<p class="empty">Nothing scheduled right now. Check back soon.</p>');
+  }
+  function byStore(s) {
+    var st = storeOf(s.seller_id); if (!st || (B.stores || []).length < 2) return s.seller_name ? '<p class="note">by ' + esc(s.seller_name) + '</p>' : '';
+    return '<p class="note">by <a href="?store=' + encodeURIComponent(st.slug) + '" data-act="store" data-slug="' + esc(st.slug) + '">' + esc(st.name) + '</a></p>';
+  }
+  function upCard(s) {
       return '<article class="salecard up"><div class="sc-top"><span class="chip acc">Drops ' + esc(etTime(s.opens_at)) + '</span>' + (s.event_tag ? '<span class="chip">' + esc(s.event_tag) + '</span>' : '') + '</div><h3>' + esc(s.name) + '</h3>'
-        + (s.seller_name ? '<p class="note">by ' + esc(s.seller_name) + '</p>' : '')
+        + byStore(s)
         + '<div class="cd"><span class="eyebrow">Opens in</span><b data-countdown="' + esc(s.opens_at) + '">' + fmtLeft(Date.parse(s.opens_at) - now()) + '</b></div>'
         + '<ul class="kv"><li><span>Cards</span><b>' + s.cards_posted + ' on ' + s.boards + ' board' + (s.boards === 1 ? '' : 's') + '</b></li><li><span>Prices</span><b>' + priceLine(s) + '</b></li><li><span>Closes</span><b>' + esc(etTime(s.closes_at)) + '</b></li></ul>'
         + '<p class="note">All cards are released at once when it opens.</p></article>';
-    }).join("") + '</div>' : '<p class="empty">Nothing scheduled right now. Check back soon.</p>');
   }
 
   /* ---------- open stacks ---------- */
@@ -223,6 +235,7 @@
       + '<span class="sc-body"><span class="sc-top">' + (s.state === "open" ? '<span class="chip ok">Live</span>' : '<span class="chip">Closed</span>') + (s.event_tag ? '<span class="chip">' + esc(s.event_tag) + '</span>' : '') + '</span><h3>' + esc(s.name) + '</h3>'
       + (s.state === "open" ? '<span class="cd"><span class="eyebrow">Closes in</span><b data-countdown="' + esc(s.closes_at) + '">' + fmtLeft(closing) + '</b></span>' : '')
       + '<span class="stats"><span><b>' + s.cards_posted + '</b> posted</span><span><b>' + s.cards_sold + '</b> claimed</span><span><b>' + s.cards_left + '</b> left</span></span>'
+      + (storeOf(s.seller_id) && (B.stores || []).length > 1 && B.tab !== "stores" ? '<span class="note">by <b>' + esc(storeOf(s.seller_id).name) + '</b></span>' : '')
       + '<span class="note">' + priceLine(s) + ' · created ' + new Date(s.created_at).toLocaleDateString() + '</span></span></button>';
   }
   function cols(n) { return n <= 1 ? 1 : n <= 4 ? 2 : n <= 9 ? 3 : n <= 16 ? 4 : n <= 25 ? 5 : 6; }
@@ -253,7 +266,7 @@
   function saleHTML() {
     var s = B.sale, boards = B.boards;
     var h = '<div class="row2"><button class="btn ghost sm" data-act="back">← All sales</button>' + (s.state === "open" ? '<span class="cd inline"><span class="eyebrow">Closes in</span> <b data-countdown="' + esc(s.closes_at) + '">' + fmtLeft(Date.parse(s.closes_at) - now()) + '</b></span>' : '<span class="chip">Closed</span>') + '</div>'
-      + '<div class="salehead"><h2>' + esc(s.name) + '</h2><p class="note">' + priceLine(s) + ' · ' + s.cards_posted + ' cards · closes ' + esc(etTime(s.closes_at)) + '</p></div>';
+      + '<div class="salehead"><h2>' + esc(s.name) + '</h2>' + byStore(s) + '<p class="note">' + priceLine(s) + ' · ' + s.cards_posted + ' cards · closes ' + esc(etTime(s.closes_at)) + '</p></div>';
     if (!boards.length) return h + '<p class="empty">' + (s.state === "upcoming" ? 'The cards appear when the sale opens.' : 'Loading boards…') + '</p>';
     h += '<div class="boardgrid">' + boards.map(function (b, i) {
       var c = cols(s.per_board), mine = b.cards.filter(function (x) { return cardState(x)[0] === "mine"; }).length, bumped = b.cards.filter(function (x) { return x.my_bumped; }).length;
@@ -395,7 +408,7 @@
     }
     setTimeout(function () { ov.classList.add("out"); setTimeout(function () { ov.remove(); }, 400); }, 1500);
   }
-  async function refreshBoard() { await loadBoard(); if (B.zoom) renderZoom(); else if (B.tab === "open" && B.sale) renderMain(); if (B.modal) renderModal(); }
+  async function refreshBoard() { await loadBoard(); if (B.zoom) renderZoom(); else if ((B.tab === "open" || B.tab === "stores") && B.sale) renderMain(); if (B.modal) renderModal(); }
 
   /* ---------- my stack ---------- */
   function stackHTML() {
@@ -448,9 +461,38 @@
     }).join("") : '<p class="empty">' + (B.archiveQ ? 'No leftovers match “' + esc(B.archiveQ) + '”.' : 'The archive is empty right now.') + '</p>';
   }
 
+  /* ---------- stores ---------- */
+  function monogram(name) { var w = String(name || "?").replace(/['’]s\b/gi, "").match(/[A-Za-z0-9]+/g) || ["?"]; return (w.length > 1 ? w[0][0] + w[1][0] : w[0].slice(0, 2)).toUpperCase(); }
+  function logoHTML(st, big) { return '<span class="stlogo' + (big ? ' big' : '') + '">' + (st.logo ? '<img src="' + esc(imgUrl(st.logo)) + '" alt="" loading="lazy">' : '<b>' + esc(monogram(st.name)) + '</b>') + '</span>'; }
+  function storesHTML() {
+    if (!B.stores) { loadStores().then(function () { if (B.tab === "stores" && !B.storeSlug && !B.sale) renderMain(); }); return '<h2 class="sec">Stores</h2><p class="note">Loading…</p>'; }
+    return '<h2 class="sec">Stores</h2><p class="note">Every seller on ' + esc((B.settings && B.settings.brick_name) || "Brick Room") + ' has their own store. One account works in all of them; each store sends its own invoice.</p>'
+      + '<div class="storegrid">' + B.stores.map(function (st) {
+        return '<button class="storecard" data-act="store" data-slug="' + esc(st.slug) + '">' + logoHTML(st) + '<span class="stc-body"><h3>' + esc(st.name) + '</h3>' + (st.handle ? '<span class="note">@' + esc(st.handle) + '</span>' : '')
+          + (st.bio ? '<span class="stc-bio">' + esc(st.bio) + '</span>' : '')
+          + '<span class="stats">' + (st.live ? '<span class="chip ok">' + st.live + ' live</span>' : '') + (st.upcoming ? '<span class="chip acc">' + st.upcoming + ' upcoming</span>' : '') + '<span><b>' + st.sold + '</b> cards sold</span></span></span></button>';
+      }).join("") + '</div>';
+  }
+  function storeHTML() {
+    if (!B.stores) { loadStores().then(function () { if (B.tab === "stores") renderMain(); }); return '<p class="note">Loading…</p>'; }
+    var st = storeBySlug(B.storeSlug);
+    var back = '<div class="row2"><button class="btn ghost sm" data-act="stores-all">← All stores</button><button class="btn sm" data-act="store-share">Share this store</button></div>';
+    if (!st) return back + '<p class="empty">We couldn’t find that store. It may have moved or closed.</p>';
+    var mine = B.sales.filter(function (s) { return st.house ? !s.seller_id : s.seller_id === st.id; });
+    var live = mine.filter(function (s) { return s.state === "open"; }), up = mine.filter(function (s) { return s.state === "upcoming"; }).sort(function (a, b) { return Date.parse(a.opens_at) - Date.parse(b.opens_at); }), past = mine.filter(function (s) { return s.state === "closed"; });
+    return back + '<div class="storehead">' + logoHTML(st, true) + '<div><h2>' + esc(st.name) + '</h2>' + (st.handle ? '<a class="note" href="https://x.com/' + encodeURIComponent(st.handle) + '" target="_blank" rel="noopener">@' + esc(st.handle) + ' on X</a>' : '')
+      + (st.bio ? '<p class="stbio">' + esc(st.bio) + '</p>' : '') + '<p class="stats"><span><b>' + st.live + '</b> live</span><span><b>' + st.upcoming + '</b> upcoming</span><span><b>' + st.sold + '</b> cards sold</span></p></div></div>'
+      + '<h3 class="sub">Live now</h3>' + (live.length ? '<div class="salegrid">' + live.map(saleCard).join("") + '</div>' : '<p class="empty">Nothing live right now.</p>')
+      + (up.length ? '<h3 class="sub">Coming up</h3><div class="salegrid">' + up.map(upCard).join("") + '</div>' : '')
+      + (past.length ? '<h3 class="sub">Past sales</h3><div class="salegrid">' + past.slice(0, 12).map(saleCard).join("") + '</div>' : '');
+  }
+  function storeUrl(slug) { var u = new URL(location.href); u.hash = ""; u.search = slug ? "?store=" + encodeURIComponent(slug) : ""; return u.pathname + u.search; }
+  function openStore(slug) { B.tab = "stores"; B.storeSlug = slug || ""; B.sale = null; B.cards = []; B.boards = []; B.publicHandle = ""; closeOverlays(); try { history.replaceState(null, "", storeUrl(B.storeSlug)); } catch (e) {} render(); window.scrollTo(0, 0); }
+
   /* ---------- account ---------- */
-  function payLinks(amount, note) {
-    var p = (B.brick && B.brick.settings.pay) || (B.settings && B.settings.pay) || {}, amt = (amount / 100).toFixed(2), clean = function (v) { return String(v || "").replace(/^[@$]/, "").trim(); }, out = [];
+  function payLinks(amount, note, sellerId) {
+    var st = sellerId ? storeOf(sellerId) : null;
+    var p = (st && st.pay) || (B.brick && B.brick.settings.pay) || (B.settings && B.settings.pay) || {}, amt = (amount / 100).toFixed(2), clean = function (v) { return String(v || "").replace(/^[@$]/, "").trim(); }, out = [];
     if (p.venmo) out.push('<a class="btn sm" target="_blank" rel="noopener" href="https://venmo.com/' + encodeURIComponent(clean(p.venmo)) + '?txn=pay&amount=' + amt + '&note=' + encodeURIComponent(note) + '">Venmo</a>');
     if (p.cashapp) out.push('<a class="btn sm" target="_blank" rel="noopener" href="https://cash.app/$' + encodeURIComponent(clean(p.cashapp)) + '/' + amt + '">Cash App</a>');
     if (p.zelle) out.push('<span class="note">Zelle: <b>' + esc(p.zelle) + '</b></span>');
@@ -464,7 +506,7 @@
       + (i.credit_cents ? '<tr><td>Deposit credited back (you reached free shipping)</td><td class="r">−' + money(i.credit_cents) + '</td></tr>' : '') + (i.shipping_cents ? '<tr><td>Shipping</td><td class="r">' + money(i.shipping_cents) + '</td></tr>' : '')
       + (i.adjust_cents ? '<tr><td>Adjustment</td><td class="r">' + money(i.adjust_cents) + '</td></tr>' : '') + '<tr class="tot"><td>Total</td><td class="r">' + money(i.total_cents) + '</td></tr></tbody></table>'
       + (i.note ? '<p class="note">' + esc(i.note) + '</p>' : '')
-      + (i.status === "sent" ? '<p class="note">Pay with Venmo, Zelle or Cash App and put <b>' + esc(code) + '</b> (your stack number) in the payment note. Pay within 7 days, or message Brick through Feedback if you need more time.</p><div class="paybtns">' + payLinks(i.total_cents, code + " " + i.number) + '</div>' : '') + '</details>';
+      + (i.status === "sent" ? '<p class="note">Pay with Venmo, Zelle or Cash App and put <b>' + esc(code) + '</b> (your stack number) in the payment note. ' + (i.seller_id && storeOf(i.seller_id) ? 'This invoice is from <b>' + esc(storeOf(i.seller_id).name) + '</b>: pay them directly. Pay within 7 days, or message ' + (storeOf(i.seller_id).handle ? '@' + esc(storeOf(i.seller_id).handle) + ' on X' : 'the store through Feedback') + ' if you need more time.' : 'Pay within 7 days, or message Brick through Feedback if you need more time.') + '</p><div class="paybtns">' + payLinks(i.total_cents, code + " " + i.number, i.seller_id) + '</div>' : '') + '</details>';
   }
   function accountHTML() {
     var p = B.profile || {}, pm = p.pay_methods || {}, invs = (B.brick && B.brick.invoices) || [];
@@ -511,7 +553,7 @@
     var t = e.target.closest("[data-act]"); if (!t || t.disabled) return;
     var a = t.getAttribute("data-act"), id = t.getAttribute("data-id");
     if (t.tagName === "A") e.preventDefault();
-    if (a === "tab") { B.tab = t.getAttribute("data-tab"); if (t.closest(".bk-tabs") || B.tab === "archive") { B.sale = null; B.cards = []; B.boards = []; } ls("bk-tab", B.tab === "archive" ? "open" : B.tab); B.publicHandle = ""; closeOverlays(); if (!B.session && (B.tab === "account" || B.tab === "stack")) B.browse = true; render(); window.scrollTo(0, 0); }
+    if (a === "tab") { B.tab = t.getAttribute("data-tab"); if (t.closest(".bk-tabs") || B.tab === "archive") { B.sale = null; B.cards = []; B.boards = []; } ls("bk-tab", B.tab === "archive" || B.tab === "stores" ? "open" : B.tab); B.publicHandle = ""; if (B.storeSlug || (B.tab === "stores" && location.search)) { B.storeSlug = ""; try { history.replaceState(null, "", storeUrl("")); } catch (er) {} } closeOverlays(); if (!B.session && (B.tab === "account" || B.tab === "stack")) B.browse = true; render(); window.scrollTo(0, 0); }
     else if (a === "browse") { B.browse = true; ls("bk-browse", "1"); render(); }
     else if (a === "auth-mode") { B.authMode = t.getAttribute("data-m"); render(); }
     else if (a === "auth-reset") {
@@ -525,6 +567,9 @@
     }
     else if (a === "signout") { await sb.auth.signOut(); B.session = null; B.brick = null; B.profile = null; B.browse = false; ls("bk-browse", null); render(); }
     else if (a === "sale") { await openSale(id); }
+    else if (a === "store") { openStore(t.getAttribute("data-slug")); }
+    else if (a === "stores-all") { openStore(""); }
+    else if (a === "store-share") { var su = location.origin + location.pathname.replace(/[^/]*$/, "") + "s/" + encodeURIComponent(B.storeSlug); try { await navigator.clipboard.writeText(su); toast("Store link copied: " + su); } catch (er) { toast(su); } }
     else if (a === "back") { B.sale = null; B.cards = []; B.boards = []; renderMain(); }
     else if (a === "board") { openBoard(+t.getAttribute("data-i"), t); }
     else if (a === "zmode") { B.zview = t.getAttribute("data-m"); ls("bk-zview", B.zview); B.page = 0; renderZoom(); }
@@ -600,7 +645,7 @@
   }, 1000);
   setInterval(async function () {   // the open board refreshes every few seconds
     if (document.hidden || !B.sale || B.sale.state !== "open" || B.pending) return;
-    await loadBoard(); if (B.zoom) { if (!document.querySelector(".zoom select:focus")) renderZoom(); } else if (B.tab === "open") renderMain(); if (B.modal) renderModal();
+    await loadBoard(); if (B.zoom) { if (!document.querySelector(".zoom select:focus")) renderZoom(); } else if (B.tab === "open" || (B.tab === "stores" && B.sale)) renderMain(); if (B.modal) renderModal();
   }, 3000);
   setInterval(async function () {   // your Brick + outbid alerts
     if (document.hidden || !B.session) return;
@@ -612,7 +657,9 @@
   /* ---------- start ---------- */
   (async function boot() {
     var m = location.hash.match(/#u=([^&]+)/); if (m) B.publicHandle = decodeURIComponent(m[1]);
+    var qs = new URLSearchParams(location.search).get("store"); if (qs) { B.storeSlug = qs.toLowerCase(); B.tab = "stores"; }
     await loadSettings();
+    loadStores().then(function () { if (B.tab === "stores" || B.tab === "account") renderMain(); });
     await afterSignIn();
     sb.auth.onAuthStateChange(async function (ev) { if (ev === "SIGNED_IN" && !B.session) { await afterSignIn(); render(); } });
     await loadSales();

@@ -22,6 +22,8 @@ insert into settings (id) values (1) on conflict (id) do nothing;
 create table if not exists admins (
   user_id uuid primary key
 );
+-- a login tied to one store (stores.sql) runs only that store; no store = owner, runs everything
+alter table admins add column if not exists seller_id uuid;
 
 create table if not exists cards (
   id          uuid primary key default gen_random_uuid(),
@@ -130,7 +132,13 @@ create index if not exists orders_holder_idx on orders (holder);
 
 -- ───────────────────────────── helpers ─────────────────────────────
 
+-- the owner: a dashboard login with full access (not tied to one store)
 create or replace function is_admin() returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from admins where user_id = auth.uid() and seller_id is null);
+$$;
+-- any dashboard login (owner or a store's seller)
+create or replace function is_staff() returns boolean
 language sql stable security definer set search_path = public as $$
   select exists (select 1 from admins where user_id = auth.uid());
 $$;
@@ -442,7 +450,7 @@ revoke all on function new_order_code() from public, anon, authenticated;
 grant execute on function mark_order_paid(uuid, text, boolean) to authenticated, service_role;
 grant execute on function cancel_order(uuid) to authenticated, service_role;
 grant execute on function mark_order_shipped(uuid) to authenticated;
-grant execute on function shop_cards(), is_admin() to anon, authenticated;
+grant execute on function shop_cards(), is_admin(), is_staff() to anon, authenticated;
 grant execute on function my_cart(), hold_card(uuid), release_card(uuid, boolean), release_cart(),
   place_order(text, jsonb, text, text, text, text, text, text), cancel_my_order(uuid), expire_orders() to authenticated;
 
@@ -456,9 +464,9 @@ begin
     execute 'drop policy if exists card_photos_read on storage.objects';
     execute 'create policy card_photos_read on storage.objects for select using (bucket_id = ''card-photos'')';
     execute 'drop policy if exists card_photos_write on storage.objects';
-    execute 'create policy card_photos_write on storage.objects for insert with check (bucket_id = ''card-photos'' and public.is_admin())';
+    execute 'create policy card_photos_write on storage.objects for insert with check (bucket_id = ''card-photos'' and public.is_staff())';
     execute 'drop policy if exists card_photos_update on storage.objects';
-    execute 'create policy card_photos_update on storage.objects for update using (bucket_id = ''card-photos'' and public.is_admin())';
+    execute 'create policy card_photos_update on storage.objects for update using (bucket_id = ''card-photos'' and public.is_staff())';
     execute 'drop policy if exists card_photos_delete on storage.objects';
     execute 'create policy card_photos_delete on storage.objects for delete using (bucket_id = ''card-photos'' and public.is_admin())';
   end if;

@@ -17,6 +17,7 @@ function setupDb() {
   psql(["-d", DB, "-f", path.join(H.ROOT, "supabase/schema.sql")]);
   psql(["-d", DB, "-f", path.join(H.ROOT, "supabase/brick.sql")]);
   psql(["-d", DB, "-f", path.join(H.ROOT, "supabase/seller_invites.sql")]);
+  psql(["-d", DB, "-f", path.join(H.ROOT, "supabase/stores.sql")]);
   psql(["-d", DB], `
     grant usage on all sequences in schema public to anon, authenticated;
     insert into admins values ('${ADMIN}');
@@ -62,7 +63,7 @@ const gotIt = (page) => page.waitForSelector(".gotit .gt", { timeout: 8000 }).th
   ok((await A.textContent("body")).includes("Continue with X") && (await A.textContent("body")).includes("No X? No problem."), "landing asks buyers to sign in: Continue with X, or email (No X? No problem.)");
   await signUp(A, "ann@example.com", "ann");
   ok((await q1("select handle, spot from profiles where email = 'ann@example.com'")).handle === "ann", "signing up makes Ann's profile");
-  ok((await A.locator(".bk-tabs button").allTextContents()).join("|").replace(/\s+/g, " ").trim() === "Upcoming|Open Stacks|My Stack|FAQ / Help|Account|Feedback", "six tabs: Upcoming, Open Stacks, My Stack, FAQ / Help, Account, Feedback");
+  ok((await A.locator(".bk-tabs button").allTextContents()).join("|").replace(/\s+/g, " ").trim() === "Upcoming|Open Stacks|Stores|My Stack|FAQ / Help|Account|Feedback", "seven tabs: Upcoming, Open Stacks, Stores, My Stack, FAQ / Help, Account, Feedback");
   await A.click('[data-act="tab"][data-tab="upcoming"]');
   ok((await A.textContent("#main")).includes("Sunday 50¢ drop") && (await A.locator("#main [data-countdown]").count()) === 1, "Upcoming Releases shows the next drop with a countdown");
   await A.click('[data-act="tab"][data-tab="open"]');
@@ -239,7 +240,8 @@ const gotIt = (page) => page.waitForSelector(".gotit .gt", { timeout: 8000 }).th
   // Seller logins: invite a new seller with a one-time link
   await S.click('[data-act="tab"][data-tab="settings"]'); await S.waitForSelector("#logins .loginlist");
   ok((await S.textContent("#logins")).includes("seller@example.com") || (await S.locator("#logins .loginlist li").count()) >= 1, "Settings lists the seller logins");
-  await S.fill("#inv-name", "Jordan"); await S.fill("#inv-email", "Jordan@Example.com"); await S.click('[data-act="mk-invite"]');
+  ok((await S.getAttribute('[data-act="inv-kind"][data-k="store"]', "aria-pressed")) === "true", "invites default to “Runs their own store”");
+  await S.fill("#inv-name", "Jordan"); await S.fill("#inv-email", "Jordan@Example.com"); await S.fill("#inv-store-name", "Jordan's Cards"); await S.click('[data-act="mk-invite"]');
   await S.waitForSelector("#inv-link");
   const link = await S.inputValue("#inv-link"), code = new URL(link).searchParams.get("invite");
   ok(/\/seller\/\?invite=[0-9a-f]{64}$/.test(link) && (await S.textContent("#logins")).includes("Open invites"), "“Create invite link” makes a one-time link and lists it under open invites");
@@ -258,11 +260,54 @@ const gotIt = (page) => page.waitForSelector(".gotit .gt", { timeout: 8000 }).th
   await J.fill("#i-email", "jordan@example.com"); await J.fill("#i-pass", "password123"); await J.fill("#i-pass2", "password124"); await J.click('#invite button[type="submit"]');
   ok((await J.textContent("#i-msg")).includes("don’t match"), "mismatched passwords are caught");
   await J.fill("#i-pass2", "password123"); await J.click('#invite button[type="submit"]');
-  await J.waitForSelector('[data-act="tab"][data-tab="settings"]');
+  await J.waitForSelector('[data-act="tab"][data-tab="mystore"]');
   const jid = await J.evaluate(() => localStorage.getItem("mock-uid"));
   await pool.query("insert into auth.users (id, email) values ($1, 'jordan@example.com') on conflict do nothing", [jid]);
   ok(!!(await q1("select 1 from admins where user_id = '" + jid + "'")) && !(await J.evaluate(() => location.search.includes("invite"))), "the new seller lands in the dashboard as a seller (invite removed from the address)");
   ok(!!(await q1("select 1 from seller_invites where code = '" + code + "' and used_by = '" + jid + "'")), "the invite is marked used by the new seller");
+  const JS = await q1("select s.* from admins a join sellers s on s.id = a.seller_id where a.user_id = '" + jid + "'");
+  ok(JS && JS.name === "Jordan's Cards" && JS.slug === "jordan-s-cards", "the invite made Jordan's Cards and tied Jordan's login to it");
+  ok((await J.locator('[data-act="tab"][data-tab="settings"]').count()) === 0 && (await J.locator('[data-act="tab"][data-tab="orders"]').count()) === 0 && (await J.textContent("header h1")).includes("Jordan's Cards"), "Jordan's dashboard is his store: no Settings or Orders, his store name on top");
+  await J.waitForSelector('[data-bk="create"]');
+  ok(!(await J.textContent("#main")).includes("Friday") && !(await J.textContent("#main")).includes("Page test drop"), "Jordan doesn't see the owner's stack sales");
+  await J.click('[data-act="tab"][data-tab="stacks"]'); await J.waitForSelector("#main .boxstats, #main .empty");
+  ok(!(await J.textContent("#main")).includes("@bob") && !(await J.textContent("#main")).includes("ann"), "Jordan doesn't see the owner's stacks or buyers");
+  await J.click('[data-act="tab"][data-tab="mystore"]'); await J.waitForSelector("#ms-name");
+  ok((await J.textContent("#main")).includes("keeps 3%"), "My store explains the 3% fee");
+  await J.fill("#ms-name", "Jordan's Card Room"); await J.fill("#ms-slug", "jordans-room"); await J.fill("#ms-bio", "Vintage football and baseball. Ships Mondays.");
+  await J.fill('[data-mp="venmo"]', "@jordan-cards"); await J.click('[data-st="save-mine"]');
+  await J.waitForFunction(() => document.querySelector("header h1").textContent.includes("Card Room"));
+  const JS2 = await q1("select * from sellers where id = '" + JS.id + "'");
+  await J.screenshot({ path: path.join(__dirname, "shot-my-store.png"), fullPage: true });
+  ok(JS2.name === "Jordan's Card Room" && JS2.slug === "jordans-room" && JS2.bio.includes("Ships Mondays") && JS2.pay.venmo === "@jordan-cards", "Jordan renames his store and sets its web address, bio and Venmo");
+  // Jordan's live sale, seen by buyers through the Stores tab
+  const js = (await pool.query("insert into sales (seller_id, name, opens_at, closes_at, published) values ($1, 'Jordan football drop', now() - interval '1 hour', now() + interval '1 day', true) returning id", [JS.id])).rows[0].id;
+  const jb = (await pool.query("insert into boards (sale_id, num) values ($1, 1) returning id", [js])).rows[0].id;
+  await pool.query("insert into sale_cards (sale_id, board_id, spot, num, title) values ($1, $2, 1, 1, 'Joe Montana')", [js, jb]);
+  const V = await newBuyer(browser, base, mock, { path: "/brick.html" });
+  await V.waitForSelector('.bk-tabs, #auth, .auth'); if (await V.getByText("Browse the boards").count()) await V.getByText("Browse the boards").click();
+  await V.click('[data-act="tab"][data-tab="stores"]'); await V.waitForSelector(".storecard");
+  const cardsText = await V.locator(".storecard").allTextContents();
+  await V.screenshot({ path: path.join(__dirname, "shot-stores.png") });
+  ok(cardsText.length >= 2 && cardsText.some((t) => t.includes("Jordan's Card Room") && t.includes("1 live")), "the Stores tab lists every store, with Jordan's showing 1 live sale");
+  await V.click('.storecard:has-text("Jordan\'s Card Room")'); await V.waitForSelector(".storehead");
+  ok((await V.textContent(".storehead")).includes("Ships Mondays") && (await V.locator('.salecard:has-text("Jordan football drop")').count()) === 1 && (await V.locator('.salecard:has-text("Page test drop")').count()) === 0 && new URL(V.url()).searchParams.get("store") === "jordans-room",
+    "Jordan's store page shows his bio and only his sales, at ?store=jordans-room");
+  await V.screenshot({ path: path.join(__dirname, "shot-store-page.png") });
+  await V.setViewportSize({ width: 390, height: 844 }); await V.waitForTimeout(200);
+  ok(await V.evaluate(() => document.documentElement.scrollWidth <= 391), "a store page fits a phone screen");
+  await V.screenshot({ path: path.join(__dirname, "shot-store-phone.png") }); await V.setViewportSize({ width: 1280, height: 1000 });
+  await V.click('.salecard:has-text("Jordan football drop")'); await V.waitForSelector(".salehead");
+  ok((await V.textContent(".salehead")).includes("by Jordan's Card Room"), "a sale says which store it's from");
+  await V.click('[data-act="back"]'); await V.waitForSelector(".storehead");
+  ok(true, "back from the sale returns to the store page");
+  await V.goto(base + "/s/jordans-room"); await V.waitForSelector(".storehead");
+  ok(new URL(V.url()).pathname === "/brick.html" && (await V.textContent(".storehead h2")).includes("Jordan's Card Room"), "the short link /s/jordans-room opens Jordan's store page");
+  await V.context().close();
+  // the owner sees Jordan's store under Stores
+  await S.click('[data-act="tab"][data-tab="stores"]'); await S.waitForSelector("#st-fee");
+  await S.screenshot({ path: path.join(__dirname, "shot-owner-stores.png"), fullPage: true });
+  ok((await S.textContent("#main")).includes("Jordan's Card Room"), "the owner's Stores tab lists Jordan's store with its fees");
   const K2 = await newBuyer(browser, base, mock, { path: "/seller/?invite=" + code });
   await K2.waitForSelector("#invite"); await K2.fill("#i-email", "jordan2@example.com"); await K2.fill("#i-pass", "password123"); await K2.fill("#i-pass2", "password123"); await K2.click('#invite button[type="submit"]');
   await K2.waitForSelector("text=Invite didn’t work");
@@ -273,6 +318,7 @@ const gotIt = (page) => page.waitForSelector(".gotit .gt", { timeout: 8000 }).th
   await S.click('#logins li:has-text("jordan@example.com") [data-act="rm-seller"]'); await S.click('#logins li:has-text("jordan@example.com") [data-act="rm-seller"]');
   await S.waitForFunction(() => !document.getElementById("logins").textContent.includes("jordan@example.com"));
   ok(!(await q1("select 1 from admins where user_id = '" + jid + "'")), "Remove takes away Jordan's seller access");
+  await pool.query("delete from sales where id = $1", [js]);
   await J.reload(); await J.waitForSelector("text=Not a seller account");
   ok(true, "after removal Jordan's dashboard shows “Not a seller account”");
   await J.context().close();

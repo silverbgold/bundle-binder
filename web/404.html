@@ -8,7 +8,10 @@
   // Old links pointed at /bundle-binder/web/... — send them to the same page without "web/".
   (function () {
     var p = location.pathname, m = p.match(/^(.*?\/)web(?:\/(.*))?$/);
-    if (m) location.replace(m[1] + (m[2] || "") + location.search + location.hash);
+    if (m) { location.replace(m[1] + (m[2] || "") + location.search + location.hash); return; }
+    // A store's short address: /s/<store> opens that store's page.
+    var s = p.match(/^(.*?\/)s\/([a-z0-9-]{2,30})\/?$/i);
+    if (s) location.replace(s[1] + "brick.html?store=" + encodeURIComponent(s[2].toLowerCase()) + location.hash);
   })();
 </script>
 <style>

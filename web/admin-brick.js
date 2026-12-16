@@ -11,6 +11,9 @@
   function el(id) { return document.getElementById(id); }
   function main() { return el("main"); }
   function toast(m) { X().toast(m); }
+  function owner() { return X().A.owner !== false; }
+  function myStore() { return X().A.store; }
+  function houseName() { var st = X().A.settings || {}; return st.house_name || st.brick_name || "Brick Room"; }
 
   /* ---------- Eastern time ---------- */
   function etParts(d) {
@@ -39,7 +42,9 @@
   /* ---------- data ---------- */
   async function loadSales() {
     var sb = X().sb;
-    var r = await Promise.all([sb.from("sales").select("*").order("opens_at", { ascending: false }), sb.rpc("brick_sales"), sb.from("sellers").select("*").order("name"), sb.from("events").select("*").order("starts_at", { ascending: false })]);
+    var q = sb.from("sales").select("*").order("opens_at", { ascending: false });
+    if (!owner()) q = q.eq("seller_id", myStore().id);   // published sales are public, so a store filters to its own
+    var r = await Promise.all([q, sb.rpc("brick_sales"), sb.from("sellers").select("*").order("name"), sb.from("events").select("*").order("starts_at", { ascending: false })]);
     K.sales = r[0].data || []; K.stats = {}; (r[1].data || []).forEach(function (x) { K.stats[x.id] = x; });
     K.sellers = r[2].data || []; K.events = r[3].data || [];
   }
@@ -68,7 +73,7 @@
     var saved = {}; try { saved = JSON.parse(localStorage.getItem("bk-sale-defaults") || "{}"); } catch (e) {}
     var src = from || saved, t = defaultTimes();
     K.wiz = {
-      name: from ? from.name + " (copy)" : "", format: src.format || "split", seller_id: src.seller_id || "", event_id: src.event_id || "",
+      name: from ? from.name + " (copy)" : "", format: src.format || "split", seller_id: owner() ? (src.seller_id || "") : myStore().id, event_id: src.event_id || "",
       a: src.price_a_cents != null ? src.price_a_cents : 200, b: src.price_b_cents != null ? src.price_b_cents : 100, c: src.price_c_cents != null ? src.price_c_cents : 50, d: src.price_d_cents != null ? src.price_d_cents : 50, full: src.price_full_cents != null ? src.price_full_cents : 1000,
       per: src.per_board || 9, opens: t.opens, closes: t.closes, publish: true, pairs: src.pairs != null ? src.pairs : true, files: [], items: [], busy: false, msg: "",
       layout: src.layout || "single", rows: src.rows || 3, cols: src.cols || 3, pages: []
@@ -144,7 +149,7 @@
       + (w.format === "split" ? pc("a", "A price") + pc("b", "B price") + pc("c", "C price (cleanup, each)") + pc("d", "D price") : pc("full", "Price per card"))
       + (w.layout === "page" ? '' : '<label class="field">Cards per board<select data-wz="per">' + [1, 4, 9, 16, 25].map(function (n) { return '<option value="' + n + '"' + (w.per === n ? ' selected' : '') + '>' + n + (n === 1 ? ' (one per board)' : ' (' + colsFor(n) + '×' + colsFor(n) + ')') + '</option>'; }).join("") + '</select></label>')
       + '<label class="field">Claims open (ET)<input type="datetime-local" data-wz="opens" value="' + esc(w.opens) + '"></label><label class="field">Claims close (ET)<input type="datetime-local" data-wz="closes" value="' + esc(w.closes) + '"></label>'
-      + (K.sellers.length ? '<label class="field">Seller<select data-wz="seller_id"><option value="">Brick (main shop)</option>' + K.sellers.map(function (s) { return '<option value="' + s.id + '"' + (w.seller_id === s.id ? ' selected' : '') + '>' + esc(s.name) + '</option>'; }).join("") + '</select></label>' : '')
+      + (owner() && K.sellers.length ? '<label class="field">Store<select data-wz="seller_id"><option value="">' + esc(houseName()) + ' (house store)</option>' + K.sellers.map(function (s) { return '<option value="' + s.id + '"' + (w.seller_id === s.id ? ' selected' : '') + '>' + esc(s.name) + '</option>'; }).join("") + '</select></label>' : '')
       + (K.events.length ? '<label class="field">Event<select data-wz="event_id"><option value="">No event</option>' + K.events.map(function (s) { return '<option value="' + s.id + '"' + (w.event_id === s.id ? ' selected' : '') + '>' + esc(s.name) + (s.tag ? ' ' + esc(s.tag) : '') + '</option>'; }).join("") + '</select></label>' : '')
       + '</div>'
       + '<h3>Card photos</h3><div class="seg wide" role="group" aria-label="Photo type"><button data-bk="layout" data-v="single" aria-pressed="' + (w.layout !== "page") + '">One card per photo</button><button data-bk="layout" data-v="page" aria-pressed="' + (w.layout === "page") + '">Binder pages (each photo is a board)</button></div>'
@@ -181,7 +186,7 @@
     if (!w.items.length) { toast("Add your card scans first."); return; }
     w.busy = true; w.msg = "Creating the sale…"; renderWizard();
     try {
-      var row = { name: w.name.trim(), format: w.format, price_a_cents: w.a, price_b_cents: w.b, price_c_cents: w.c, price_d_cents: w.d, price_full_cents: w.full, per_board: w.per, opens_at: opens, closes_at: closes, published: false, seller_id: w.seller_id || null, event_id: w.event_id || null };
+      var row = { name: w.name.trim(), format: w.format, price_a_cents: w.a, price_b_cents: w.b, price_c_cents: w.c, price_d_cents: w.d, price_full_cents: w.full, per_board: w.per, opens_at: opens, closes_at: closes, published: false, seller_id: (owner() ? w.seller_id : myStore().id) || null, event_id: w.event_id || null };
       var rs = await sb.from("sales").insert(row).select().single(); if (rs.error) throw rs.error;
       var sale = rs.data, nb = Math.ceil(w.items.length / w.per), brows = [];
       for (var b = 1; b <= nb; b++) brows.push({ sale_id: sale.id, num: b });
@@ -212,7 +217,7 @@
     w.busy = true; w.msg = "Creating the sale…"; renderWizard();
     try {
       var per = Math.max.apply(null, pages.map(function (pg) { return pg.boxes.length; }));
-      var row = { name: w.name.trim(), format: w.format, price_a_cents: w.a, price_b_cents: w.b, price_c_cents: w.c, price_d_cents: w.d, price_full_cents: w.full, per_board: per, opens_at: opens, closes_at: closes, published: false, seller_id: w.seller_id || null, event_id: w.event_id || null };
+      var row = { name: w.name.trim(), format: w.format, price_a_cents: w.a, price_b_cents: w.b, price_c_cents: w.c, price_d_cents: w.d, price_full_cents: w.full, per_board: per, opens_at: opens, closes_at: closes, published: false, seller_id: (owner() ? w.seller_id : myStore().id) || null, event_id: w.event_id || null };
       var rs = await sb.from("sales").insert(row).select().single(); if (rs.error) throw rs.error;
       var sale = rs.data, rb = await sb.from("boards").insert(pages.map(function (_, b) { return { sale_id: sale.id, num: b + 1 }; })).select(); if (rb.error) throw rb.error;
       var boardId = {}; (rb.data || []).forEach(function (x) { boardId[x.num] = x.id; });
@@ -292,7 +297,10 @@
   }
 
   /* ---------- stacks dashboard ---------- */
-  async function loadStacks() { var r = await X().sb.rpc("admin_stacks"); K.stacks = r.data || []; if (r.error) toast(r.error.message); }
+  async function loadStacks() {
+    var r = await Promise.all([X().sb.rpc("admin_stacks"), X().sb.from("sellers").select("*").order("name")]);
+    K.stacks = r[0].data || []; if (r[0].error) toast(r[0].error.message); if (r[1].data) K.sellers = r[1].data;
+  }
   var FILTERS = [["all", "All"], ["unpaid", "Unpaid"], ["drafts", "Invoices to send"], ["paid", "Paid"], ["ship", "Requesting shipping"], ["ready", "Ready to ship"], ["open", "Building"]];
   function inFilter(s, f) {
     if (f === "unpaid") return s.owed_cents > 0; if (f === "drafts") return s.drafts > 0; if (f === "paid") return s.paid > 0 && !s.sent && !s.drafts;
@@ -339,8 +347,9 @@
       + '<button class="btn sm ghost" data-bk="inv-email" data-id="' + i.id + '">Email it</button><button class="btn sm ghost" data-bk="inv-copy" data-id="' + i.id + '">Copy text</button></div></div>';
   }
   function invText(i, p, code) {
-    var pay = (X().A.settings.pay || {}), lines = (i.cards || []).map(function (c) { return (c.post ? "Board " + c.post + " #" + c.num + " " + (c.letter || "") + (c.sale ? " (" + c.sale + ")" : "") : c.title) + "  " + money(c.cents); });
-    return "Hi " + (p.handle || "") + "! Here’s your " + (X().A.settings.brick_name || "Brick Builder") + " invoice " + i.number + " for stack " + code + ".\n\n" + lines.join("\n")
+    var st = i.seller_id ? (K.sellers.find(function (z) { return z.id === i.seller_id; }) || (myStore() && myStore().id === i.seller_id ? myStore() : null)) : null;
+    var pay = (st ? st.pay : X().A.settings.pay) || {}, lines = (i.cards || []).map(function (c) { return (c.post ? "Board " + c.post + " #" + c.num + " " + (c.letter || "") + (c.sale ? " (" + c.sale + ")" : "") : c.title) + "  " + money(c.cents); });
+    return "Hi " + (p.handle || "") + "! Here’s your " + (st ? st.name : (X().A.settings.brick_name || "Brick Builder")) + " invoice " + i.number + " for stack " + code + ".\n\n" + lines.join("\n")
       + "\n\nCards: " + money(i.cards_cents) + (i.deposit_cents ? "\nShipping & handling deposit: " + money(i.deposit_cents) : "") + (i.credit_cents ? "\nDeposit credited back: -" + money(i.credit_cents) : "") + (i.shipping_cents ? "\nShipping: " + money(i.shipping_cents) : "") + (i.adjust_cents ? "\nAdjustment: " + money(i.adjust_cents) : "")
       + "\nTotal: " + money(i.total_cents) + (i.note ? "\n\n" + i.note : "") + "\n\nPay with " + [pay.venmo ? "Venmo @" + String(pay.venmo).replace(/^@/, "") : "", pay.zelle ? "Zelle " + pay.zelle : "", pay.cashapp ? "Cash App $" + String(pay.cashapp).replace(/^\$/, "") : ""].filter(Boolean).join(", ")
       + " and put " + code + " in the payment note. Please pay within " + (X().A.settings.pay_window_days || 7) + " days.\n";
@@ -374,12 +383,20 @@
 
   /* ---------- buyers ---------- */
   async function loadBuyers() {
+    if (!owner()) { var rb = await X().sb.rpc("admin_buyers"); K.buyers = rb.data || []; K.feedback = []; K.imports = []; return; }
     var sb = X().sb, r = await Promise.all([sb.rpc("admin_buyers"), sb.from("feedback").select("*").order("created_at", { ascending: false }).limit(200), sb.from("imported_stacks").select("*").order("created_at", { ascending: false }).limit(500)]);
     K.buyers = r[0].data || []; K.feedback = r[1].data || []; K.imports = r[2].data || [];
   }
   function renderBuyers() {
     var m = main(); if (!m || window.BBAdmin.A.tab !== "buyers") return;
     var vips = K.buyers.filter(function (b) { return b.is_vip; }), def = X().A.settings.vip_limit_cents || 20000;
+    if (!owner()) {   // a store sees who buys from it; VIP status, limits and blocks are site-wide, so only the owner changes them
+      m.innerHTML = '<section class="panel bkp"><div class="row2"><h2>Your buyers (' + K.buyers.length + ')</h2></div><p class="note">Everyone who has claimed or bought in your store. Gold star VIPs and blocked buyers are set by ' + esc(X().A.settings.brick_name || "the site owner") + ' for the whole site.</p>'
+        + (K.buyers.length ? '<div class="bktable"><table><thead><tr><th>Spot</th><th>Buyer</th><th>VIP</th><th class="r">Unpaid</th><th class="r">Paid stacks</th></tr></thead><tbody>'
+          + K.buyers.map(function (b) { return '<tr><td class="mono">' + esc(b.spot || "—") + '</td><td><b>' + esc(b.handle) + '</b>' + (b.x_handle ? ' <small class="note">@' + esc(b.x_handle) + '</small>' : '') + '<br><small class="note">' + esc(b.email) + '</small></td><td>' + (b.is_vip ? '<span class="chip acc">★ VIP</span>' : '') + (b.blocked ? ' <span class="chip bad">blocked</span>' : '') + '</td><td class="r mono">' + money(b.unpaid_cents) + '</td><td class="r">' + b.paid_stacks + '</td></tr>'; }).join("") + '</tbody></table></div>'
+          : '<p class="empty">No buyers yet. They show up here once they claim a card in one of your sales.</p>') + '</section>';
+      return;
+    }
     m.innerHTML = '<section class="panel bkp"><div class="row2"><h2>Buyers (' + K.buyers.length + ')</h2><span class="note">' + vips.length + ' gold star VIP' + (vips.length === 1 ? '' : 's') + '</span></div>'
       + (K.buyers.length ? '<div class="bktable"><table><thead><tr><th>Spot</th><th>Buyer</th><th>★ VIP</th><th class="r">Credit limit</th><th class="r">Using</th><th class="r">Unpaid</th><th class="r">Paid stacks</th><th>Blocked</th></tr></thead><tbody>'
         + K.buyers.map(function (b) { return '<tr data-user="' + b.user_id + '"><td class="mono">' + esc(b.spot || "—") + '</td><td><b>' + esc(b.handle) + '</b>' + (b.x_handle ? ' <small class="note">@' + esc(b.x_handle) + '</small>' : '') + '<br><small class="note">' + esc(b.email) + '</small></td>'
@@ -542,5 +559,5 @@
     if (p && dragFrom != null) { e.preventDefault(); var to = +p.getAttribute("data-i"), its = K.wiz.items, x = its.splice(dragFrom, 1)[0]; its.splice(to, 0, x); dragFrom = null; renderWizard(); }
   });
 
-  window.BBBrickAdmin = { render: render, afterSettings: afterSettings, _etToISO: etToISO, _isoToET: isoToET };
+  window.BBBrickAdmin = { render: render, reloadSellers: loadSales, afterSettings: afterSettings, _etToISO: etToISO, _isoToET: isoToET };
 })();
