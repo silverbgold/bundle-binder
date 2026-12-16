@@ -68,6 +68,7 @@
       + '<label class="field">Password<input id="i-pass" type="password" autocomplete="' + (mode === "new" ? 'new-password' : 'current-password') + '" ' + (mode === "new" ? 'minlength="8" ' : '') + 'required></label>'
       + (mode === "new" ? '<label class="field">Password again<input id="i-pass2" type="password" autocomplete="new-password" minlength="8" required></label>' : '')
       + '<button class="btn primary" type="submit">' + (mode === "new" ? 'Create seller account' : 'Sign in') + '</button>'
+      + '<p class="note">By continuing you agree to the <a href="terms.html" target="_blank" rel="noopener">Terms</a> (including the rules for stores) and <a href="privacy.html" target="_blank" rel="noopener">Privacy policy</a>.</p>'
       + '<p class="' + (note && note.ok ? 'note' : 'warn') + '" id="i-msg"' + (note ? '' : ' hidden') + '>' + esc(note ? note.text : '') + '</p>'
       + '<p class="note">' + (mode === "new" ? 'Already have an account? <a href="javascript:void 0" data-act="inv-mode" data-m="old">Sign in instead</a>' : 'New here? <a href="javascript:void 0" data-act="inv-mode" data-m="new">Create an account</a>') + '</p></form></div>';
     document.querySelector('[data-act="inv-mode"]').addEventListener("click", function (e) { e.preventDefault(); inviteView(e.target.getAttribute("data-m")); });

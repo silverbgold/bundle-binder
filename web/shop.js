@@ -279,6 +279,7 @@
       var ms = methodsList();
       if (!S.method || !ms.some(function (m) { return m[0] === S.method; })) S.method = ms[0][0];
       h += '<h2>How do you want to pay?</h2><div class="methods">' + ms.map(function (m) { return '<button class="method' + (S.method === m[0] ? ' on' : '') + '" data-act="method" data-m="' + m[0] + '"><b>' + esc(m[1]) + '</b><span>' + esc(m[2]) + '</span><span class="price">' + money(st.due) + '</span></button>'; }).join("") + '</div>'
+        + '<p class="note">By placing an order you agree to the <a href="terms.html" target="_blank" rel="noopener">Terms</a> and <a href="privacy.html" target="_blank" rel="noopener">Privacy policy</a>.</p>'
         + '<div class="acts"><button class="btn ghost" data-act="step" data-step="2">Back</button><button class="btn primary big" data-act="place"' + (S.busy ? ' disabled' : '') + '>' + (S.busy ? 'Working…' : S.method === "card" ? 'Pay ' + money(st.due) + ' by card' : 'Place order') + '</button></div>'
         + (S.method !== "card" ? '<p class="note">Your order goes straight to the seller. You’ll get payment details on the next screen, and your cards stay held for ' + ((S.settings && S.settings.order_hold_hours) || 24) + ' hours while the seller confirms.</p>' : '<p class="note">You’ll go to Stripe’s secure page to pay, then come back here.</p>');
     } else {

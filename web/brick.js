@@ -186,6 +186,7 @@
       + '<form id="authform" class="fields1"><label class="field">Email<input id="a-email" type="email" autocomplete="email" required></label><label class="field">Password<input id="a-pass" type="password" autocomplete="' + (B.authMode === "up" ? 'new-password' : 'current-password') + '" minlength="6" required></label>'
       + (B.authMode === "up" ? '<label class="field">Name or handle<input id="a-handle" maxlength="40" placeholder="What other buyers see"></label>' : '')
       + '<button class="btn primary big" type="submit">' + (B.authMode === "up" ? 'Create free account' : 'Sign in') + '</button>'
+      + (B.authMode === "up" ? '<p class="note">By creating an account you agree to the <a href="terms.html" target="_blank" rel="noopener">Terms</a> and <a href="privacy.html" target="_blank" rel="noopener">Privacy policy</a>, and confirm you’re 18 or older (or have a parent’s permission).</p>' : '')
       + '<p class="note">' + (B.authMode === "up" ? 'Have an account? <a href="#" data-act="auth-mode" data-m="in">Sign in</a>' : 'New here? <a href="#" data-act="auth-mode" data-m="up">Create a free account</a>') + ' · <a href="#" data-act="auth-reset">Forgot password</a></p><p class="warn" id="a-err" hidden></p></form>'
       + (full ? '<button class="btn ghost" data-act="browse">Just looking? Browse the boards</button>' : '') + '</section>';
     return full ? '<div class="wrap authwrap">' + h + '</div>' : h;
