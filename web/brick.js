@@ -67,8 +67,8 @@
   /* ---------- data ---------- */
   async function loadSettings() {
     var r = await sb.from("settings").select("shop_name,brick_name,pay,brick_faq,free_ship_cents,deposit_cents,countdown_seconds").eq("id", 1).single();
-    B.settings = r.data || { brick_name: "Brick Builder", pay: {} };
-    document.title = B.settings.brick_name || "Brick Builder";
+    B.settings = r.data || { brick_name: "Brick Room", pay: {} };
+    document.title = B.settings.brick_name || "Brick Room";
   }
   async function loadSales() {
     sb.rpc("close_due_sales").then(function () {}, function () {});
@@ -150,7 +150,7 @@
     if (!B.session && !B.browse && !B.publicHandle) { app.innerHTML = authHTML(true); return; }
     var lastCall = B.sales.filter(function (x) { return x.state === "open" && Date.parse(x.closes_at) - now() < 3600000; })[0];
     app.innerHTML = '<div class="topbar" id="topbar">' + totalHTML(true) + '</div>'
-      + '<div class="wrap"><header class="top bk-top"><div><div class="eyebrow">BrickElite stack sales</div><h1>' + esc(s.brick_name || "Brick Builder") + '</h1><p class="tagline">Build your Brick, one card at a time. Tap, claim and watch your total.</p></div>'
+      + '<div class="wrap"><header class="top bk-top"><div><div class="eyebrow">BrickElite stack sales</div><h1>' + esc(s.brick_name || "Brick Room") + '</h1><p class="tagline">Build your Brick, one card at a time. Tap, claim and watch your total.</p></div>'
       + '<nav class="tabs bk-tabs" aria-label="Sections">' + TABS.map(function (t) { return '<button data-act="tab" data-tab="' + t[0] + '" aria-pressed="' + (B.tab === t[0]) + '">' + t[1] + (t[0] === "stack" && totals().bumped ? ' <span class="dot"></span>' : '') + '</button>'; }).join("") + '</nav></header>'
       + (lastCall ? '<div class="lastcall">⏰ Last call: <b>' + esc(lastCall.name) + '</b> closes in <b data-countdown="' + esc(lastCall.closes_at) + '">' + fmtLeft(Date.parse(lastCall.closes_at) - now()) + '</b></div>' : '')
       + '<div class="bk-layout"><main id="main" class="bk-main"></main><aside class="bk-side panel" id="side">' + totalHTML(false) + '</aside></div></div>'
@@ -173,7 +173,7 @@
 
   /* ---------- sign in ---------- */
   function authHTML(full) {
-    var h = '<section class="panel auth' + (full ? ' authfull' : '') + '">' + (full ? '<div class="eyebrow">Welcome to the Brick Squad</div><h1 class="authh">' + esc((B.settings && B.settings.brick_name) || "Brick Builder") + '</h1><p class="tagline">BrickElite stack sales, right here. No typing claims, no waiting for a like. Just tap, claim and watch your total.</p>' : '<h2>Sign in to claim</h2>')
+    var h = '<section class="panel auth' + (full ? ' authfull' : '') + '">' + (full ? '<div class="eyebrow">Welcome to the Brick Squad</div><h1 class="authh">' + esc((B.settings && B.settings.brick_name) || "Brick Room") + '</h1><p class="tagline">BrickElite stack sales, right here. No typing claims, no waiting for a like. Just tap, claim and watch your total.</p>' : '<h2>Sign in to claim</h2>')
       + '<button class="btn xbtn big" data-act="x-login"><span class="xlogo">𝕏</span> Continue with X</button>'
       + '<div class="or"><span>No X? No problem.</span></div>'
       + '<form id="authform" class="fields1"><label class="field">Email<input id="a-email" type="email" autocomplete="email" required></label><label class="field">Password<input id="a-pass" type="password" autocomplete="' + (B.authMode === "up" ? 'new-password' : 'current-password') + '" minlength="6" required></label>'
