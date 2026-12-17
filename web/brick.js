@@ -3,7 +3,10 @@
   "use strict";
   var cfg = window.BB_CONFIG || {};
   var app = document.getElementById("app");
+  var LINK = (/[#&?]type=(recovery|signup|email_change|invite|magiclink)/.exec(location.hash + location.search) || [])[1] || "";   // what an emailed link was for
+  var LINK_ERR = (/error_description=([^&]+)/.exec(location.hash + location.search) || [])[1];
   var sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseAnonKey);
+  sb.auth.onAuthStateChange(function (ev) { if (ev === "PASSWORD_RECOVERY") { LINK = "recovery"; if (window.__bkReady) render(); } });
   var LETTERS = ["A", "B", "C", "D"];
   var ERR = {
     not_signed_in: "Sign in to claim cards.",
@@ -153,6 +156,7 @@
   var TABS = [["upcoming", "Upcoming"], ["open", "Open Stacks"], ["stores", "Stores"], ["stack", "My Stack"], ["faq", "FAQ / Help"], ["account", "Account"], ["feedback", "Feedback"]];
   function render() {
     var s = B.settings || {};
+    if (LINK === "recovery" && B.session) { app.innerHTML = newPassHTML(); return; }
     if (!B.session && !B.browse && !B.publicHandle && !B.storeSlug) { app.innerHTML = authHTML(true); return; }
     var lastCall = B.sales.filter(function (x) { return x.state === "open" && Date.parse(x.closes_at) - now() < 3600000; })[0];
     app.innerHTML = '<div class="topbar" id="topbar">' + totalHTML(true) + '</div>'
@@ -190,6 +194,12 @@
       + '<p class="note">' + (B.authMode === "up" ? 'Have an account? <a href="#" data-act="auth-mode" data-m="in">Sign in</a>' : 'New here? <a href="#" data-act="auth-mode" data-m="up">Create a free account</a>') + ' · <a href="#" data-act="auth-reset">Forgot password</a></p><p class="warn" id="a-err" hidden></p></form>'
       + (full ? '<button class="btn ghost" data-act="browse">Just looking? Browse the boards</button>' : '') + '</section>';
     return full ? '<div class="wrap authwrap">' + h + '</div>' : h;
+  }
+  function newPassHTML() {
+    return '<div class="wrap authwrap"><section class="panel auth authfull"><div class="eyebrow">Reset password</div><h1 class="authh">Choose a new password</h1>'
+      + '<form id="newpass" class="fields1"><label class="field">New password<input id="np1" type="password" autocomplete="new-password" minlength="8" required></label>'
+      + '<label class="field">New password again<input id="np2" type="password" autocomplete="new-password" minlength="8" required></label>'
+      + '<button class="btn primary big" type="submit">Save new password</button><p class="warn" id="np-err" hidden></p></form></section></div>';
   }
   async function afterSignIn() {
     var r = await sb.auth.getSession(); B.session = r.data && r.data.session;
@@ -557,6 +567,11 @@
     if (a === "tab") { B.tab = t.getAttribute("data-tab"); if (t.closest(".bk-tabs") || B.tab === "archive") { B.sale = null; B.cards = []; B.boards = []; } ls("bk-tab", B.tab === "archive" || B.tab === "stores" ? "open" : B.tab); B.publicHandle = ""; if (B.storeSlug || (B.tab === "stores" && location.search)) { B.storeSlug = ""; try { history.replaceState(null, "", storeUrl("")); } catch (er) {} } closeOverlays(); if (!B.session && (B.tab === "account" || B.tab === "stack")) B.browse = true; render(); window.scrollTo(0, 0); }
     else if (a === "browse") { B.browse = true; ls("bk-browse", "1"); render(); }
     else if (a === "auth-mode") { B.authMode = t.getAttribute("data-m"); render(); }
+    else if (a === "auth-resend") {
+      t.disabled = true; var rs = await sb.auth.resend({ type: "signup", email: B.lastSignup, options: { emailRedirectTo: location.origin + location.pathname } });
+      showAuthErr(rs.error ? (/rate|seconds/i.test(rs.error.message) ? "Please wait a minute before asking for another email." : rs.error.message) : "Sent again to " + B.lastSignup + ".");
+      setTimeout(function () { t.disabled = false; }, 60000);
+    }
     else if (a === "auth-reset") {
       var em = (document.getElementById("a-email") || {}).value; if (!em) { showAuthErr("Type your email first."); return; }
       var rr = await sb.auth.resetPasswordForEmail(em, { redirectTo: location.origin + location.pathname });
@@ -612,16 +627,29 @@
   });
   document.addEventListener("input", function (e) { if (e.target.id === "aq") { B.archiveQ = e.target.value; clearTimeout(aTimer); aTimer = setTimeout(runArchive, 300); } });
   document.addEventListener("submit", async function (e) {
+    if (e.target.id === "newpass") {
+      e.preventDefault();
+      var p1 = document.getElementById("np1").value, p2 = document.getElementById("np2").value, er = document.getElementById("np-err");
+      if (p1 !== p2) { er.textContent = "The two passwords don’t match."; er.hidden = false; return; }
+      var ru = await sb.auth.updateUser({ password: p1 });
+      if (ru.error) { er.textContent = ru.error.message; er.hidden = false; return; }
+      LINK = ""; history.replaceState(null, "", location.pathname + location.search); toast("Password changed. You’re signed in."); B.browse = true; render(); return;
+    }
     if (e.target.id !== "authform") return; e.preventDefault();
     var em = document.getElementById("a-email").value.trim(), pw = document.getElementById("a-pass").value, r;
     if (B.authMode === "up") {
       var hd = (document.getElementById("a-handle") || {}).value || "";
       r = await sb.auth.signUp({ email: em, password: pw, options: { data: { name: hd }, emailRedirectTo: location.origin + location.pathname } });
-      if (!r.error && !r.data.session) { showAuthErr("Check your email to confirm your account, then sign in."); return; }
+      if (!r.error && !r.data.session) { showAuthErr("Almost there: we emailed " + em + " a link to confirm your account. Open it, then you’re in. (Check spam if you don’t see it.)"); B.lastSignup = em; addResend(); return; }
     } else r = await sb.auth.signInWithPassword({ email: em, password: pw });
+    if (r.error && /not confirmed/i.test(r.error.message)) { B.lastSignup = em; showAuthErr("Confirm your email first: open the link we emailed to " + em + "."); addResend(); return; }
     if (r.error) { showAuthErr(r.error.message); return; }
     await afterSignIn(); B.browse = true; if (B.tab === "account") B.tab = "open"; render();
   });
+  function addResend() {
+    var el = document.getElementById("a-err"); if (!el || document.getElementById("a-resend")) return;
+    el.insertAdjacentHTML("afterend", '<button type="button" class="btn sm ghost" id="a-resend" data-act="auth-resend">Send the confirmation email again</button>');
+  }
   function showAuthErr(m) { var el = document.getElementById("a-err"); if (el) { el.textContent = m; el.hidden = false; } }
   document.addEventListener("keydown", function (e) {
     if (e.key === "Escape") { if (B.modal) { B.modal = null; renderModal(); } else if (B.zoom) { B.zoom = false; renderZoom(); renderMain(); } }
@@ -665,6 +693,11 @@
     sb.auth.onAuthStateChange(async function (ev) { if (ev === "SIGNED_IN" && !B.session) { await afterSignIn(); render(); } });
     await loadSales();
     if (B.tab === "archive") B.tab = "open";
+    window.__bkReady = true;
     render();
+    if (LINK_ERR) toast("That email link didn’t work: " + decodeURIComponent(LINK_ERR.replace(/\+/g, " ")) + ". Ask for a new one.", "alert");
+    else if (LINK === "signup" && B.session) toast("Email confirmed. Welcome to " + ((B.settings && B.settings.brick_name) || "Brick Room") + "!");
+    else if (LINK === "email_change") toast("Email address updated.");
+    if (LINK && LINK !== "recovery") { LINK = ""; history.replaceState(null, "", location.pathname + location.search); }
   })();
 })();

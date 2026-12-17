@@ -7,7 +7,9 @@
     app.innerHTML = '<div class="wrap"><div class="panel" style="margin-top:40px"><h2>Almost there</h2><p class="note">Add your Supabase URL and anon key to config.js first.</p></div></div>';
     return;
   }
+  var RECOVERY = /[#&?]type=recovery/.test(location.hash + location.search);   // opened a password-reset email link
   var sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseAnonKey);
+  sb.auth.onAuthStateChange(function (ev) { if (ev === "PASSWORD_RECOVERY" && !RECOVERY) { RECOVERY = true; boot(); } });
   var CONDS = [["M", "Mint"], ["NM", "Near Mint"], ["LP", "Lightly Played"], ["MP", "Moderately Played"], ["HP", "Heavily Played"], ["DMG", "Damaged"], ["GR", "Graded"]];
   var STATUS = { awaiting_payment: ["Awaiting payment", "warn"], paid: ["Paid · ship it", "ok"], shipped: ["Shipped", "acc"], cancelled: ["Cancelled", ""], expired: ["Expired", "bad"] };
   var A = { tab: "orders", filter: "open", orders: [], holds: [], cards: [], settings: null, bundles: [], addons: [], q: "", limit: 100, sel: {}, boxes: [], box: null, boxQ: "", mv: {}, msg: "", up: "" };
@@ -26,6 +28,7 @@
     var s = await sb.auth.getSession();
     var user = s.data && s.data.session && s.data.session.user;
     if (!user || user.is_anonymous) return INVITE ? inviteView() : loginView();
+    if (RECOVERY) return newPassView();
     if (INVITE) {
       var ci = await sb.rpc("claim_seller_invite", { p_code: INVITE });
       if (ci.error) {
@@ -50,12 +53,33 @@
   function loginView() {
     app.innerHTML = '<div class="wrap"><form class="panel" id="login" style="margin:60px auto;max-width:380px;display:flex;flex-direction:column;gap:12px"><h2>Seller sign in</h2>'
       + '<label class="field">Email<input id="l-email" type="email" autocomplete="username" required></label><label class="field">Password<input id="l-pass" type="password" autocomplete="current-password" required></label>'
-      + '<button class="btn primary" type="submit">Sign in</button><p class="warn" id="l-err" hidden></p><p class="note">New seller? Ask a current seller for an invite link (Settings → Seller logins).</p></form></div>';
+      + '<button class="btn primary" type="submit">Sign in</button><p class="warn" id="l-err" hidden></p><p class="note"><a href="javascript:void 0" id="l-forgot">Forgot password?</a></p><p class="note">New seller? Ask a current seller for an invite link (Settings → Seller logins).</p></form></div>';
+    document.getElementById("l-forgot").addEventListener("click", async function (e) {
+      e.preventDefault(); var el = document.getElementById("l-err"), em = document.getElementById("l-email").value.trim();
+      if (!em) { el.textContent = "Type your email first, then tap Forgot password."; el.className = "warn"; el.hidden = false; return; }
+      var r = await sb.auth.resetPasswordForEmail(em, { redirectTo: location.origin + location.pathname });
+      el.textContent = r.error ? "Couldn’t send it: " + r.error.message : "If " + em + " has a seller account, a reset link is on its way. Open it on this device.";
+      el.className = r.error ? "warn" : "note"; el.hidden = false;
+    });
     document.getElementById("login").addEventListener("submit", async function (e) {
       e.preventDefault();
       var r = await sb.auth.signInWithPassword({ email: document.getElementById("l-email").value.trim(), password: document.getElementById("l-pass").value });
       if (r.error) { var el = document.getElementById("l-err"); el.textContent = "Couldn’t sign in: " + r.error.message; el.hidden = false; return; }
       boot();
+    });
+  }
+
+  // opened a password-reset link: choose a new password
+  function newPassView() {
+    app.innerHTML = '<div class="wrap"><form class="panel" id="newpass" style="margin:60px auto;max-width:380px;display:flex;flex-direction:column;gap:12px"><h2>Choose a new password</h2>'
+      + '<label class="field">New password<input id="np1" type="password" autocomplete="new-password" minlength="8" required></label><label class="field">New password again<input id="np2" type="password" autocomplete="new-password" minlength="8" required></label>'
+      + '<button class="btn primary" type="submit">Save new password</button><p class="warn" id="np-err" hidden></p></form></div>';
+    document.getElementById("newpass").addEventListener("submit", async function (e) {
+      e.preventDefault(); var er = document.getElementById("np-err"), p1 = document.getElementById("np1").value;
+      if (p1 !== document.getElementById("np2").value) { er.textContent = "The two passwords don’t match."; er.hidden = false; return; }
+      var r = await sb.auth.updateUser({ password: p1 });
+      if (r.error) { er.textContent = r.error.message; er.hidden = false; return; }
+      RECOVERY = false; history.replaceState(null, "", location.pathname + location.search); toast("Password changed."); boot();
     });
   }
 

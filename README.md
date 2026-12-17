@@ -162,6 +162,29 @@ Run `supabase/stores.sql` (after `seller_invites.sql`). Then:
   no fee; sales with no store chosen belong to it). A store can't change its own fee or settings, and the database enforces
   all of this, not only the dashboard.
 
+## Sign-up and password emails
+
+Supabase's built-in email only sends to members of your Supabase team, so buyers need a real email service.
+These steps use Resend (free tier); any SMTP service works.
+
+1. **Resend:** create an account at resend.com → **Domains → Add domain** → `brickroomhq.com`. It lists a few DNS records
+   (an MX and a TXT on `send`, and a DKIM TXT on `resend._domainkey`). Add each one in Squarespace → Domains →
+   brickroomhq.com → DNS → Custom records, then press **Verify** in Resend.
+2. **Resend → API Keys → Create** (sending access). Copy it; it's the SMTP password. Don't put it in this repo.
+3. **Supabase → Authentication → Emails → SMTP Settings → Enable custom SMTP:** sender email `noreply@brickroomhq.com`,
+   sender name `Brick Room`, host `smtp.resend.com`, port `465`, username `resend`, password = the API key. Save.
+4. **Supabase → Authentication → Rate Limits:** raise "emails sent per hour" from 30 to what you need (for example 100).
+5. **Supabase → Authentication → Emails → Templates:** paste each file from `supabase/email-templates/`:
+   Confirm signup → `confirm-signup.html` (subject "Confirm your Brick Room account"), Reset password →
+   `reset-password.html` ("Reset your Brick Room password"), Change email address → `change-email.html`
+   ("Confirm your new email"), Magic link → `magic-link.html` ("Your Brick Room sign-in link").
+6. **Supabase → Authentication → URL Configuration:** Site URL `https://brickroomhq.com`; Redirect URLs
+   `https://brickroomhq.com/**`. Without this the links in the emails go to the wrong address.
+7. **Supabase → Authentication → Sign In / Providers → Email:** turn **Confirm email** on.
+
+The site handles the links: confirming signs the buyer in, a reset link opens "Choose a new password" (shop and seller
+dashboard), and buyers can ask for the confirmation email again.
+
 ## How holds work
 
 - **Adding a card** reserves one copy for that buyer. Other buyers see *"In someone's cart"* and can't add it.

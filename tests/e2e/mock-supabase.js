@@ -40,6 +40,7 @@
       signUp: async function (c) {
         var all = users(); if (all[c.email]) return { data: null, error: { message: "User already registered" } };
         var id = crypto.randomUUID(); all[c.email] = { id: id, pw: c.password, meta: (c.options && c.options.data) || {} }; localStorage.setItem("mock-users", JSON.stringify(all));
+        if (localStorage.getItem("mock-confirm") === "1") return { data: { session: null, user: { id: id } }, error: null };
         login(id, c.email, { user_metadata: all[c.email].meta }); return { data: { session: { user: { id: id } }, user: { id: id } }, error: null };
       },
       // "Continue with X": the test sets mock-x to the X handle it wants to sign in as
@@ -49,6 +50,12 @@
         location.reload(); return { data: {}, error: null };
       },
       resetPasswordForEmail: async function () { return { data: {}, error: null }; },
+      resend: async function (c) { localStorage.setItem("mock-resent", (c && c.email) || ""); return { data: {}, error: null }; },
+      updateUser: async function (c) {
+        var all = users(), em = localStorage.getItem("mock-email");
+        if (c.password && all[em]) { all[em].pw = c.password; localStorage.setItem("mock-users", JSON.stringify(all)); }
+        return { data: { user: { id: localStorage.getItem("mock-uid") } }, error: null };
+      },
       onAuthStateChange: function () { return { data: { subscription: { unsubscribe: function () {} } } }; },
       signOut: async function () { localStorage.removeItem("mock-uid"); localStorage.removeItem("mock-meta"); return { error: null }; }
     },

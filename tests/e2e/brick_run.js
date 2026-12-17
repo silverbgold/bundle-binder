@@ -374,6 +374,35 @@ const gotIt = (page) => page.waitForSelector(".gotit .gt", { timeout: 8000 }).th
   await home.goto(base + "/"); await home.waitForURL(/brick\.html/);
   ok(true, "with Brick Builder chosen, the home page opens Brick Builder");
 
+  // sign-up and password emails
+  const M = await buyer(browser, base, mock, { path: "/brick.html" });
+  await M.evaluate(() => localStorage.setItem("mock-confirm", "1")); await M.reload();
+  await M.waitForSelector("#authform"); await M.click('[data-act="auth-mode"][data-m="up"]');
+  await M.fill("#a-email", "mia@example.com"); await M.fill("#a-pass", "first-pass"); await M.fill("#a-handle", "mia"); await M.click('#authform button[type="submit"]');
+  await M.waitForSelector("#a-resend");
+  ok((await M.textContent("#a-err")).includes("emailed mia@example.com a link to confirm"), "with email confirmation on, signing up says to check your email");
+  await M.click("#a-resend"); await M.waitForFunction(() => document.getElementById("a-err").textContent.includes("Sent again"));
+  ok((await M.evaluate(() => localStorage.getItem("mock-resent"))) === "mia@example.com", "“Send the confirmation email again” resends it");
+  await M.evaluate(() => localStorage.removeItem("mock-confirm"));
+  await M.click('[data-act="auth-mode"][data-m="in"]'); await M.fill("#a-email", "mia@example.com"); await M.fill("#a-pass", "first-pass"); await M.click('#authform button[type="submit"]');
+  await M.waitForSelector(".bk-tabs");
+  await M.goto(base + "/brick.html?from=email#access_token=x&refresh_token=y&type=recovery"); await M.waitForSelector("#newpass");
+  ok((await M.textContent(".auth")).includes("Choose a new password"), "a password-reset link opens “Choose a new password”");
+  await M.fill("#np1", "second-pass"); await M.fill("#np2", "second-pas"); await M.click('#newpass button[type="submit"]');
+  ok((await M.textContent("#np-err")).includes("don’t match"), "mismatched new passwords are caught");
+  await M.fill("#np2", "second-pass"); await M.click('#newpass button[type="submit"]'); await M.waitForSelector(".bk-tabs");
+  ok(!M.url().includes("type=recovery") && (await M.evaluate(() => JSON.parse(localStorage.getItem("mock-users"))["mia@example.com"].pw)) === "second-pass", "saving changes the password and goes back to the shop");
+  await M.context().close();
+  const SR = await buyer(browser, base, mock, { path: "/seller/" });
+  await SR.waitForSelector("#l-forgot"); await SR.click("#l-forgot");
+  ok((await SR.textContent("#l-err")).includes("Type your email first"), "seller Forgot password asks for the email first");
+  await SR.fill("#l-email", "seller@example.com"); await SR.click("#l-forgot");
+  ok((await SR.textContent("#l-err")).includes("reset link is on its way"), "seller Forgot password sends a reset link");
+  await SR.fill("#l-pass", "test-password"); await SR.click('#login button[type="submit"]'); await SR.waitForSelector('[data-act="tab"]');
+  await SR.goto(base + "/seller/?from=email#access_token=x&type=recovery"); await SR.waitForSelector("#newpass");
+  ok(true, "a seller's reset link opens “Choose a new password” in the dashboard");
+  await SR.context().close();
+
   await browser.close(); srv.close(); await pool.end();
   console.log(H.failures ? `\n${H.failures} FAILED` : "\nALL BRICK END-TO-END TESTS PASSED");
   process.exit(H.failures ? 1 : 0);
