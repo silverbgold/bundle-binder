@@ -185,8 +185,8 @@
   /* ---------- sign in ---------- */
   function authHTML(full) {
     var h = '<section class="panel auth' + (full ? ' authfull' : '') + '">' + (full ? '<div class="eyebrow">Welcome to the Brick Squad</div><h1 class="authh">' + esc((B.settings && B.settings.brick_name) || "Brick Room") + '</h1><p class="tagline">BrickElite stack sales, right here. No typing claims, no waiting for a like. Just tap, claim and watch your total.</p>' : '<h2>Sign in to claim</h2>')
-      + '<button class="btn xbtn big" data-act="x-login"><span class="xlogo">𝕏</span> Continue with X</button>'
-      + '<div class="or"><span>No X? No problem.</span></div>'
+      + (cfg.xLogin ? '<button class="btn xbtn big" data-act="x-login"><span class="xlogo">𝕏</span> Continue with X</button>'
+      + '<div class="or"><span>No X? No problem.</span></div>' : '')
       + '<form id="authform" class="fields1"><label class="field">Email<input id="a-email" type="email" autocomplete="email" required></label><label class="field">Password<input id="a-pass" type="password" autocomplete="' + (B.authMode === "up" ? 'new-password' : 'current-password') + '" minlength="6" required></label>'
       + (B.authMode === "up" ? '<label class="field">Name or handle<input id="a-handle" maxlength="40" placeholder="What other buyers see"></label>' : '')
       + '<button class="btn primary big" type="submit">' + (B.authMode === "up" ? 'Create free account' : 'Sign in') + '</button>'

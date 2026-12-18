@@ -60,7 +60,7 @@ const gotIt = (page) => page.waitForSelector(".gotit .gt", { timeout: 8000 }).th
   // Ann (computer): sign up, open the sale, zoom a board, claim card 3 with B
   const A = await buyer(browser, base, mock);
   await A.waitForSelector("#authform");
-  ok((await A.textContent("body")).includes("Continue with X") && (await A.textContent("body")).includes("No X? No problem."), "landing asks buyers to sign in: Continue with X, or email (No X? No problem.)");
+  ok(!(await A.textContent("body")).includes("Continue with X") && (await A.$("#authform")) !== null, "landing asks buyers to sign in by email; Continue with X stays hidden until it's switched on");
   await signUp(A, "ann@example.com", "ann");
   ok((await q1("select handle, spot from profiles where email = 'ann@example.com'")).handle === "ann", "signing up makes Ann's profile");
   ok((await A.locator(".bk-tabs button").allTextContents()).join("|").replace(/\s+/g, " ").trim() === "Upcoming|Open Stacks|Stores|My Stack|FAQ / Help|Account|Feedback", "seven tabs: Upcoming, Open Stacks, Stores, My Stack, FAQ / Help, Account, Feedback");
@@ -117,7 +117,8 @@ const gotIt = (page) => page.waitForSelector(".gotit .gt", { timeout: 8000 }).th
 
   // X sign-in: an open stack from Brick's X sales is already waiting
   const D = await buyer(browser, base, mock);
-  await D.evaluate(() => { localStorage.setItem("mock-x", "DanX"); });
+  await D.evaluate(() => { localStorage.setItem("mock-x", "DanX"); localStorage.setItem("mock-xlogin", "1"); });
+  await D.reload(); await D.waitForSelector('[data-act="x-login"]');
   await D.click('[data-act="x-login"]'); await D.waitForSelector(".bk-tabs", { timeout: 10000 });
   await D.click('[data-act="tab"][data-tab="stack"]');
   ok((await D.textContent("#main")).includes("B7") && (await D.textContent("#main")).includes("1983 Topps Nolan Ryan") && (await D.textContent("#side .big")).includes("$5.00"), "Continue with X finds Dan's open X stack: spot B7, $5.00 running total");
