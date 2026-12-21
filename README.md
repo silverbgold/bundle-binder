@@ -135,8 +135,8 @@ list by stacking spot, CSV export; buyers with gold star VIP toggle and limit, b
 1. **Email sign-up:** Supabase's built-in email sender only sends a few emails an hour. Either set up your own SMTP
    (Authentication → Emails → SMTP settings) or turn off **Confirm email** (Authentication → Sign In / Providers → Email).
 2. **Continue with X:** create an app at developer.x.com (callback URL `https://<project-ref>.supabase.co/auth/v1/callback`),
-   then paste its API key and secret into Supabase → Authentication → Sign In / Providers → **Twitter (X)**.
-   The button is hidden until you set `xLogin: true` in `web/config.js`.
+   then paste its API key and secret into Supabase → Authentication → Sign In / Providers → **X / Twitter (OAuth 2.0)** (use its OAuth 2.0 Client ID and Secret).
+   The button is hidden while `xLogin` is false in `web/config.js`.
 3. **Auth URLs:** Supabase → Authentication → URL Configuration: Site URL = your site; add `https://brickroomhq.com/**` and
    `https://silverbgold.github.io/bundle-binder/**` as redirect URLs.
 4. **brickroomhq.com:** in Squarespace DNS add the four A records (185.199.108.153, .109.153, .110.153, .111.153) and a

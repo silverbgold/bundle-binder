@@ -578,7 +578,7 @@
       showAuthErr(rr.error ? rr.error.message : "Check your email for a reset link.");
     }
     else if (a === "x-login") {
-      var rx = await sb.auth.signInWithOAuth({ provider: "twitter", options: { redirectTo: location.origin + location.pathname } });
+      var rx = await sb.auth.signInWithOAuth({ provider: "x", options: { redirectTo: location.origin + location.pathname } });
       if (rx.error) toast("X sign-in isn’t switched on yet. Use email for now.", "alert");
     }
     else if (a === "signout") { await sb.auth.signOut(); B.session = null; B.brick = null; B.profile = null; B.browse = false; ls("bk-browse", null); render(); }
