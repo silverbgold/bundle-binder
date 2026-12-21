@@ -404,10 +404,13 @@ const gotIt = (page) => page.waitForSelector(".gotit .gt", { timeout: 8000 }).th
   ok(!M.url().includes("type=recovery") && (await M.evaluate(() => JSON.parse(localStorage.getItem("mock-users"))["mia@example.com"].pw)) === "second-pass", "saving changes the password and goes back to the shop");
   await M.context().close();
   const SR = await buyer(browser, base, mock, { path: "/seller/" });
-  await SR.waitForSelector("#l-forgot"); await SR.click("#l-forgot");
-  ok((await SR.textContent("#l-err")).includes("Type your email first"), "seller Forgot password asks for the email first");
-  await SR.fill("#l-email", "seller@example.com"); await SR.click("#l-forgot");
-  ok((await SR.textContent("#l-err")).includes("reset link is on its way"), "seller Forgot password sends a reset link");
+  await SR.waitForSelector("#l-forgot"); await SR.fill("#l-email", "seller@example.com");
+  const [ST] = await Promise.all([SR.context().waitForEvent("page"), SR.click("#l-forgot")]);
+  await ST.waitForSelector("#resetform");
+  ok((await ST.textContent("#resetform")).includes("Reset your password") && (await ST.inputValue("#r-email")) === "seller@example.com", "seller Forgot password opens a new tab with the email filled in");
+  await ST.click('#resetform button[type="submit"]'); await ST.waitForSelector("#r-msg:not([hidden])");
+  ok((await ST.textContent("#r-msg")).includes("reset link is on its way") && (await ST.evaluate(() => localStorage.getItem("mock-reset"))) === "seller@example.com", "seller Send reset link emails a reset link");
+  await ST.close();
   await SR.fill("#l-pass", "test-password"); await SR.click('#login button[type="submit"]'); await SR.waitForSelector('[data-act="tab"]');
   await SR.goto(base + "/seller/?from=email#access_token=x&type=recovery"); await SR.waitForSelector("#newpass");
   ok(true, "a seller's reset link opens “Choose a new password” in the dashboard");

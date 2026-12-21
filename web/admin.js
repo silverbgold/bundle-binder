@@ -7,6 +7,7 @@
     app.innerHTML = '<div class="wrap"><div class="panel" style="margin-top:40px"><h2>Almost there</h2><p class="note">Add your Supabase URL and anon key to config.js first.</p></div></div>';
     return;
   }
+  var RESET = /[?&]reset(=|&|$)/.test(location.search);   // the "Forgot password?" tab
   var RECOVERY = /[#&?]type=recovery/.test(location.hash + location.search);   // opened a password-reset email link
   var sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseAnonKey);
   sb.auth.onAuthStateChange(function (ev) { if (ev === "PASSWORD_RECOVERY" && !RECOVERY) { RECOVERY = true; boot(); } });
@@ -25,6 +26,7 @@
   var INVITE = (new URLSearchParams(location.search).get("invite") || "").trim();
   function dropInvite() { INVITE = ""; try { var u = new URL(location.href); u.searchParams.delete("invite"); history.replaceState(null, "", u.pathname + u.search + u.hash); } catch (e) {} }
   async function boot() {
+    if (RESET && !RECOVERY) return resetView();
     var s = await sb.auth.getSession();
     var user = s.data && s.data.session && s.data.session.user;
     if (!user || user.is_anonymous) return INVITE ? inviteView() : loginView();
@@ -53,13 +55,11 @@
   function loginView() {
     app.innerHTML = '<div class="wrap"><form class="panel" id="login" style="margin:60px auto;max-width:380px;display:flex;flex-direction:column;gap:12px"><h2>Seller sign in</h2>'
       + '<label class="field">Email<input id="l-email" type="email" autocomplete="username" required></label><label class="field">Password<input id="l-pass" type="password" autocomplete="current-password" required></label>'
-      + '<button class="btn primary" type="submit">Sign in</button><p class="warn" id="l-err" hidden></p><p class="note"><a href="javascript:void 0" id="l-forgot">Forgot password?</a></p><p class="note">New seller? Ask a current seller for an invite link (Settings → Seller logins).</p></form></div>';
-    document.getElementById("l-forgot").addEventListener("click", async function (e) {
-      e.preventDefault(); var el = document.getElementById("l-err"), em = document.getElementById("l-email").value.trim();
-      if (!em) { el.textContent = "Type your email first, then tap Forgot password."; el.className = "warn"; el.hidden = false; return; }
-      var r = await sb.auth.resetPasswordForEmail(em, { redirectTo: location.origin + location.pathname });
-      el.textContent = r.error ? "Couldn’t send it: " + r.error.message : "If " + em + " has a seller account, a reset link is on its way. Open it on this device.";
-      el.className = r.error ? "warn" : "note"; el.hidden = false;
+      + '<button class="btn primary" type="submit">Sign in</button><p class="warn" id="l-err" hidden></p><p class="note"><a href="' + esc(location.pathname) + '?reset" target="_blank" rel="noopener" id="l-forgot">Forgot password?</a></p><p class="note">New seller? Ask a current seller for an invite link (Settings → Seller logins).</p></form></div>';
+    // "Forgot password?" opens its own tab; carry over the email if one is typed
+    document.getElementById("l-forgot").addEventListener("click", function () {
+      var em = document.getElementById("l-email").value.trim();
+      this.href = location.pathname + "?reset" + (em ? "&email=" + encodeURIComponent(em) : "");
     });
     document.getElementById("login").addEventListener("submit", async function (e) {
       e.preventDefault();
@@ -70,6 +70,23 @@
   }
 
   // opened a password-reset link: choose a new password
+  function resetView() {
+    var em = ""; try { em = new URLSearchParams(location.search).get("email") || ""; } catch (er) {}
+    app.innerHTML = '<div class="wrap"><form class="panel" id="resetform" style="margin:60px auto;max-width:380px;display:flex;flex-direction:column;gap:12px"><h2>Reset your password</h2>'
+      + '<p class="note">Type your seller email and we’ll send you a link to choose a new password.</p>'
+      + '<label class="field">Email<input id="r-email" type="email" autocomplete="username" required value="' + esc(em) + '"></label>'
+      + '<button class="btn primary" type="submit">Send reset link</button><p class="warn" id="r-msg" role="status" hidden></p>'
+      + '<p class="note"><a href="' + esc(location.pathname) + '">Back to sign in</a></p></form></div>';
+    document.getElementById("resetform").addEventListener("submit", async function (e) {
+      e.preventDefault();
+      var rem = document.getElementById("r-email").value.trim(), msg = document.getElementById("r-msg"), btn = this.querySelector("button");
+      btn.disabled = true;
+      var r = await sb.auth.resetPasswordForEmail(rem, { redirectTo: location.origin + location.pathname });
+      msg.className = r.error ? "warn" : "note"; msg.hidden = false;
+      msg.textContent = r.error ? (/rate|seconds/i.test(r.error.message) ? "Please wait a minute before asking for another email." : "Couldn’t send it: " + r.error.message) : "If " + rem + " has a seller account, a reset link is on its way. Check your email (and spam), then you can close this tab.";
+      setTimeout(function () { btn.disabled = false; }, r.error ? 0 : 60000);
+    });
+  }
   function newPassView() {
     app.innerHTML = '<div class="wrap"><form class="panel" id="newpass" style="margin:60px auto;max-width:380px;display:flex;flex-direction:column;gap:12px"><h2>Choose a new password</h2>'
       + '<label class="field">New password<input id="np1" type="password" autocomplete="new-password" minlength="8" required></label><label class="field">New password again<input id="np2" type="password" autocomplete="new-password" minlength="8" required></label>'
