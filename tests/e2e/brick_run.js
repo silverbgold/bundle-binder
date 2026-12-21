@@ -385,7 +385,16 @@ const gotIt = (page) => page.waitForSelector(".gotit .gt", { timeout: 8000 }).th
   await M.click("#a-resend"); await M.waitForFunction(() => document.getElementById("a-err").textContent.includes("Sent again"));
   ok((await M.evaluate(() => localStorage.getItem("mock-resent"))) === "mia@example.com", "“Send the confirmation email again” resends it");
   await M.evaluate(() => localStorage.removeItem("mock-confirm"));
-  await M.click('[data-act="auth-mode"][data-m="in"]'); await M.fill("#a-email", "mia@example.com"); await M.fill("#a-pass", "first-pass"); await M.click('#authform button[type="submit"]');
+  await M.click('[data-act="auth-mode"][data-m="in"]'); await M.fill("#a-email", "mia@example.com");
+  const [RT] = await Promise.all([M.context().waitForEvent("page"), M.click("#a-forgot")]);
+  await RT.waitForSelector("#resetform");
+  ok((await RT.textContent(".auth")).includes("Reset your password") && (await RT.inputValue("#r-email")) === "mia@example.com", "Forgot password opens a new tab with the email already filled in");
+  await RT.fill("#r-email", ""); await RT.click('#resetform button[type="submit"]');
+  ok((await RT.locator("#r-msg").isHidden()) && (await RT.evaluate(() => localStorage.getItem("mock-reset"))) === null, "the reset tab won't send without an email");
+  await RT.fill("#r-email", "mia@example.com"); await RT.click('#resetform button[type="submit"]'); await RT.waitForSelector("#r-msg:not([hidden])");
+  ok((await RT.textContent("#r-msg")).includes("reset link is on its way") && (await RT.evaluate(() => localStorage.getItem("mock-reset"))) === "mia@example.com", "Send reset link emails a reset link");
+  await RT.close();
+  await M.fill("#a-email", "mia@example.com"); await M.fill("#a-pass", "first-pass"); await M.click('#authform button[type="submit"]');
   await M.waitForSelector(".bk-tabs");
   await M.goto(base + "/brick.html?from=email#access_token=x&refresh_token=y&type=recovery"); await M.waitForSelector("#newpass");
   ok((await M.textContent(".auth")).includes("Choose a new password"), "a password-reset link opens “Choose a new password”");

@@ -4,6 +4,7 @@
   var cfg = window.BB_CONFIG || {};
   var app = document.getElementById("app");
   var LINK = (/[#&?]type=(recovery|signup|email_change|invite|magiclink)/.exec(location.hash + location.search) || [])[1] || "";   // what an emailed link was for
+  var RESET = /[?&]reset(=|&|$)/.test(location.search);   // the "Forgot password" tab
   var LINK_ERR = (/error_description=([^&]+)/.exec(location.hash + location.search) || [])[1];
   var sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseAnonKey);
   sb.auth.onAuthStateChange(function (ev) { if (ev === "PASSWORD_RECOVERY") { LINK = "recovery"; if (window.__bkReady) render(); } });
@@ -157,6 +158,7 @@
   function render() {
     var s = B.settings || {};
     if (LINK === "recovery" && B.session) { app.innerHTML = newPassHTML(); return; }
+    if (RESET && LINK !== "recovery") { if (!document.getElementById("resetform")) app.innerHTML = resetHTML(); return; }
     if (!B.session && !B.browse && !B.publicHandle && !B.storeSlug) { app.innerHTML = authHTML(true); return; }
     var lastCall = B.sales.filter(function (x) { return x.state === "open" && Date.parse(x.closes_at) - now() < 3600000; })[0];
     app.innerHTML = '<div class="topbar" id="topbar">' + totalHTML(true) + '</div>'
@@ -191,9 +193,17 @@
       + (B.authMode === "up" ? '<label class="field">Name or handle<input id="a-handle" maxlength="40" placeholder="What other buyers see"></label>' : '')
       + '<button class="btn primary big" type="submit">' + (B.authMode === "up" ? 'Create free account' : 'Sign in') + '</button>'
       + (B.authMode === "up" ? '<p class="note">By creating an account you agree to the <a href="terms.html" target="_blank" rel="noopener">Terms</a> and <a href="privacy.html" target="_blank" rel="noopener">Privacy policy</a>, and confirm you’re 18 or older (or have a parent’s permission).</p>' : '')
-      + '<p class="note">' + (B.authMode === "up" ? 'Have an account? <a href="#" data-act="auth-mode" data-m="in">Sign in</a>' : 'New here? <a href="#" data-act="auth-mode" data-m="up">Create a free account</a>') + ' · <a href="#" data-act="auth-reset">Forgot password</a></p><p class="warn" id="a-err" hidden></p></form>'
+      + '<p class="note">' + (B.authMode === "up" ? 'Have an account? <a href="#" data-act="auth-mode" data-m="in">Sign in</a>' : 'New here? <a href="#" data-act="auth-mode" data-m="up">Create a free account</a>') + ' · <a href="?reset" target="_blank" rel="noopener" id="a-forgot">Forgot password</a></p><p class="warn" id="a-err" hidden></p></form>'
       + (full ? '<button class="btn ghost" data-act="browse">Just looking? Browse the boards</button>' : '') + '</section>';
     return full ? '<div class="wrap authwrap">' + h + '</div>' : h;
+  }
+  function resetHTML() {
+    var em = ""; try { em = new URLSearchParams(location.search).get("email") || ""; } catch (er) {}
+    return '<div class="wrap authwrap"><section class="panel auth authfull"><div class="eyebrow">Forgot password</div><h1 class="authh">Reset your password</h1>'
+      + '<p class="tagline">Type the email you signed up with and we’ll send you a link to choose a new password.</p>'
+      + '<form id="resetform" class="fields1"><label class="field">Email<input id="r-email" type="email" autocomplete="email" required value="' + esc(em) + '"></label>'
+      + '<button class="btn primary big" type="submit">Send reset link</button><p class="warn" id="r-msg" role="status" hidden></p></form>'
+      + '<p class="note"><a href="' + esc(location.pathname) + '">Back to sign in</a></p></section></div>';
   }
   function newPassHTML() {
     return '<div class="wrap authwrap"><section class="panel auth authfull"><div class="eyebrow">Reset password</div><h1 class="authh">Choose a new password</h1>'
@@ -560,6 +570,12 @@
   }
 
   /* ---------- events ---------- */
+  // "Forgot password" opens its own tab; carry over the email if one is typed
+  document.addEventListener("click", function (e) {
+    var f = e.target.closest && e.target.closest("#a-forgot"); if (!f) return;
+    var em = ((document.getElementById("a-email") || {}).value || "").trim();
+    f.href = "?reset" + (em ? "&email=" + encodeURIComponent(em) : "");
+  }, true);
   document.addEventListener("click", async function (e) {
     var t = e.target.closest("[data-act]"); if (!t || t.disabled) return;
     var a = t.getAttribute("data-act"), id = t.getAttribute("data-id");
@@ -571,11 +587,6 @@
       t.disabled = true; var rs = await sb.auth.resend({ type: "signup", email: B.lastSignup, options: { emailRedirectTo: location.origin + location.pathname } });
       showAuthErr(rs.error ? (/rate|seconds/i.test(rs.error.message) ? "Please wait a minute before asking for another email." : rs.error.message) : "Sent again to " + B.lastSignup + ".");
       setTimeout(function () { t.disabled = false; }, 60000);
-    }
-    else if (a === "auth-reset") {
-      var em = (document.getElementById("a-email") || {}).value; if (!em) { showAuthErr("Type your email first."); return; }
-      var rr = await sb.auth.resetPasswordForEmail(em, { redirectTo: location.origin + location.pathname });
-      showAuthErr(rr.error ? rr.error.message : "Check your email for a reset link.");
     }
     else if (a === "x-login") {
       var rx = await sb.auth.signInWithOAuth({ provider: "x", options: { redirectTo: location.origin + location.pathname } });
@@ -627,6 +638,15 @@
   });
   document.addEventListener("input", function (e) { if (e.target.id === "aq") { B.archiveQ = e.target.value; clearTimeout(aTimer); aTimer = setTimeout(runArchive, 300); } });
   document.addEventListener("submit", async function (e) {
+    if (e.target.id === "resetform") {
+      e.preventDefault();
+      var rem = document.getElementById("r-email").value.trim(), msg = document.getElementById("r-msg"), btn = e.target.querySelector("button");
+      btn.disabled = true;
+      var rr = await sb.auth.resetPasswordForEmail(rem, { redirectTo: location.origin + location.pathname });
+      msg.className = rr.error ? "warn" : "note"; msg.hidden = false;
+      msg.textContent = rr.error ? (/rate|seconds/i.test(rr.error.message) ? "Please wait a minute before asking for another email." : rr.error.message) : "If " + rem + " has an account, a reset link is on its way. Check your email (and spam), then you can close this tab.";
+      setTimeout(function () { btn.disabled = false; }, rr.error ? 0 : 60000); return;
+    }
     if (e.target.id === "newpass") {
       e.preventDefault();
       var p1 = document.getElementById("np1").value, p2 = document.getElementById("np2").value, er = document.getElementById("np-err");

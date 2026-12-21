@@ -49,7 +49,7 @@
         login(localStorage.getItem("mock-x-id") || crypto.randomUUID(), h.toLowerCase() + "@x.example", { app_metadata: { provider: "twitter" }, user_metadata: { user_name: h } });
         location.reload(); return { data: {}, error: null };
       },
-      resetPasswordForEmail: async function () { return { data: {}, error: null }; },
+      resetPasswordForEmail: async function (em) { localStorage.setItem("mock-reset", em); return { data: {}, error: null }; },
       resend: async function (c) { localStorage.setItem("mock-resent", (c && c.email) || ""); return { data: {}, error: null }; },
       updateUser: async function (c) {
         var all = users(), em = localStorage.getItem("mock-email");
