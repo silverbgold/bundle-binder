@@ -23,7 +23,8 @@ exception when others then
   raise notice 'ok  error %', want;
 end $$;
 
-insert into admins (user_id) values ('0000000a-0000-0000-0000-000000000000');
+insert into admins (user_id) values ('0000000a-0000-0000-0000-000000000000'), ('0000000f-0000-0000-0000-000000000000');
+update private_settings set applications_owner = '0000000a-0000-0000-0000-000000000000' where id = 1;
 insert into sellers (id, name, slug) values ('5e110000-0000-0000-0000-0000000000a1', 'Jordan''s Cards', 'jordan');
 insert into admins (user_id, seller_id) values ('0000000b-0000-0000-0000-000000000000', '5e110000-0000-0000-0000-0000000000a1');
 
@@ -44,6 +45,12 @@ select pg_temp.as_user('0000000b-0000-0000-0000-000000000000');
 select pg_temp.expect_error($$select apply_seller('J', 'Again', '')$$, 'This account can already use');
 select pg_temp.check((select count(*) from seller_applications) = 0, 'a store login sees no applications');
 select pg_temp.expect_error($$select review_seller_application((select id from seller_applications limit 1), true)$$, 'Only the owner');
+
+-- a second owner login can't see or review applications once applications_owner is set
+select pg_temp.as_user('0000000f-0000-0000-0000-000000000000');
+select pg_temp.check((select count(*) from seller_applications) = 0 and not can_review_apps(), 'the other owner login sees no applications');
+select pg_temp.expect_error($$select review_seller_application((select id from seller_applications limit 1), true)$$, 'Only the owner');
+select pg_temp.check((select count(*) from private_settings) = 0, 'the other owner login can''t read who reviews applications');
 
 -- the owner approves Pat and declines Quinn
 select pg_temp.as_user('0000000a-0000-0000-0000-000000000000');

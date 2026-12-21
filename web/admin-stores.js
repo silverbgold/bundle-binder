@@ -69,12 +69,12 @@
   async function renderAll(box) {
     if (!box) return;
     box.innerHTML = '<p class="note">Loading…</p>';
-    var sb = X().sb, r = await Promise.all([sb.rpc("store_fees"), sb.from("sellers").select("*").order("name"), sb.from("seller_applications").select("*").neq("status", "approved").order("created_at", { ascending: false })]);
+    var sb = X().sb, r = await Promise.all([sb.rpc("store_fees"), sb.from("sellers").select("*").order("name"), sb.from("seller_applications").select("*").neq("status", "approved").order("created_at", { ascending: false }), sb.rpc("can_review_apps")]);
     if (r[0].error) { box.innerHTML = '<p class="warn">Couldn’t load stores: ' + esc(r[0].error.message) + '</p>'; return; }
-    S.fees = r[0].data || []; S.stores = r[1].data || []; S.apps = r[2].error ? null : (r[2].data || []);
+    S.fees = r[0].data || []; S.stores = r[1].data || []; S.apps = r[2].error || r[3].error || !r[3].data ? null : (r[2].data || []);   // only the owner who reviews applications sees them
     var s = A().settings, tot = S.fees.reduce(function (t, f) { t.sold += f.sold_cents; t.fee += f.fee_cents; t.paid += f.paid_cents; t.owed += Math.max(0, f.owed_cents); return t; }, { sold: 0, fee: 0, paid: 0, owed: 0 });
     box.innerHTML = appsHTML() + '<section class="panel" style="display:flex;flex-direction:column;gap:12px"><h2>Stores</h2>'
-      + '<p class="note">Each store runs its own stack sales, stacks and invoices, and buyers pay the store directly. ' + esc(siteName()) + ' keeps a fee on the card total of every invoice a store sends; stores pay it to you. To add a store, share the registration link above and approve the application, or invite someone from Settings → Seller logins.</p>'
+      + '<p class="note">Each store runs its own stack sales, stacks and invoices, and buyers pay the store directly. ' + esc(siteName()) + ' keeps a fee on the card total of every invoice a store sends; stores pay it to you. To add a store, ' + (S.apps ? 'share the registration link above and approve the application, or ' : '') + 'invite someone from Settings → Seller logins.</p>'
       + '<div class="boxstats"><span><b>' + money(tot.sold) + '</b> invoiced by stores</span><span><b>' + money(tot.fee) + '</b> fees</span><span><b>' + money(tot.paid) + '</b> paid to you</span><span><b>' + money(tot.owed) + '</b> owed</span></div>'
       + (S.fees.length ? '<div class="bktable"><table><thead><tr><th>Store</th><th class="r">Invoiced</th><th class="r">Fee</th><th class="r">Paid</th><th class="r">Owed</th><th>Record a payment</th><th>Shown to buyers</th></tr></thead><tbody>'
         + S.fees.map(function (f) {
