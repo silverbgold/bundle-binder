@@ -69,12 +69,12 @@
   async function renderAll(box) {
     if (!box) return;
     box.innerHTML = '<p class="note">Loading…</p>';
-    var sb = X().sb, r = await Promise.all([sb.rpc("store_fees"), sb.from("sellers").select("*").order("name")]);
+    var sb = X().sb, r = await Promise.all([sb.rpc("store_fees"), sb.from("sellers").select("*").order("name"), sb.from("seller_applications").select("*").neq("status", "approved").order("created_at", { ascending: false })]);
     if (r[0].error) { box.innerHTML = '<p class="warn">Couldn’t load stores: ' + esc(r[0].error.message) + '</p>'; return; }
-    S.fees = r[0].data || []; S.stores = r[1].data || [];
+    S.fees = r[0].data || []; S.stores = r[1].data || []; S.apps = r[2].error ? null : (r[2].data || []);
     var s = A().settings, tot = S.fees.reduce(function (t, f) { t.sold += f.sold_cents; t.fee += f.fee_cents; t.paid += f.paid_cents; t.owed += Math.max(0, f.owed_cents); return t; }, { sold: 0, fee: 0, paid: 0, owed: 0 });
-    box.innerHTML = '<section class="panel" style="display:flex;flex-direction:column;gap:12px"><h2>Stores</h2>'
-      + '<p class="note">Each store runs its own stack sales, stacks and invoices, and buyers pay the store directly. ' + esc(siteName()) + ' keeps a fee on the card total of every invoice a store sends; stores pay it to you. To add a store, go to Settings → Seller logins and invite someone to run their own store.</p>'
+    box.innerHTML = appsHTML() + '<section class="panel" style="display:flex;flex-direction:column;gap:12px"><h2>Stores</h2>'
+      + '<p class="note">Each store runs its own stack sales, stacks and invoices, and buyers pay the store directly. ' + esc(siteName()) + ' keeps a fee on the card total of every invoice a store sends; stores pay it to you. To add a store, share the registration link above and approve the application, or invite someone from Settings → Seller logins.</p>'
       + '<div class="boxstats"><span><b>' + money(tot.sold) + '</b> invoiced by stores</span><span><b>' + money(tot.fee) + '</b> fees</span><span><b>' + money(tot.paid) + '</b> paid to you</span><span><b>' + money(tot.owed) + '</b> owed</span></div>'
       + (S.fees.length ? '<div class="bktable"><table><thead><tr><th>Store</th><th class="r">Invoiced</th><th class="r">Fee</th><th class="r">Paid</th><th class="r">Owed</th><th>Record a payment</th><th>Shown to buyers</th></tr></thead><tbody>'
         + S.fees.map(function (f) {
@@ -92,10 +92,37 @@
       + '<div><button class="btn primary" data-st="save-house">Save store page</button></div></section>';
   }
 
+  function joinLink() { return location.origin + location.pathname.replace(/[^/]*$/, "") + "join"; }
+  function appsHTML() {
+    if (!S.apps) return "";   // seller_applications.sql not run yet
+    var pend = S.apps.filter(function (x) { return x.status === "pending"; }), dec = S.apps.filter(function (x) { return x.status === "declined"; });
+    return '<section class="panel" style="display:flex;flex-direction:column;gap:12px"><h2>Seller applications' + (pend.length ? ' (' + pend.length + ')' : '') + '</h2>'
+      + '<p class="note">Share this registration link with sellers. They apply with their name and store name; you approve them here, and their store is made automatically.</p>'
+      + '<div class="acts1"><input id="st-join" readonly value="' + esc(joinLink()) + '" style="flex:1;min-width:220px" aria-label="Seller registration link"><button class="btn sm" data-st="copy-join">Copy link</button></div>'
+      + (pend.length ? '<div class="bktable"><table><thead><tr><th>Applicant</th><th>Store</th><th>What they sell</th><th>Applied</th><th></th></tr></thead><tbody>'
+        + pend.map(function (x) {
+          return '<tr><td><b>' + esc(x.name || "—") + '</b><br><span class="note">' + esc(x.email) + '</span></td><td>' + esc(x.store_name) + '</td><td>' + esc(x.about || "") + '</td><td class="note">' + esc(new Date(x.created_at).toLocaleDateString()) + '</td>'
+            + '<td><span class="acts1"><button class="btn sm primary" data-st="app-ok" data-id="' + x.id + '">Approve</button><button class="btn sm ghost" data-st="app-no" data-id="' + x.id + '">Decline</button></span></td></tr>';
+        }).join("") + '</tbody></table></div>' : '<p class="empty">No applications waiting.</p>')
+      + (dec.length ? '<p class="note">Declined: ' + dec.map(function (x) { return esc(x.store_name) + ' (' + esc(x.email) + ') <a href="javascript:void 0" data-st="app-ok" data-id="' + x.id + '">approve</a>'; }).join(" · ") + '</p>' : '')
+      + '</section>';
+  }
+
   document.addEventListener("click", async function (e) {
     var t = e.target.closest("[data-st]"); if (!t || !window.BBAdmin) return;
     var a = t.getAttribute("data-st"), id = t.getAttribute("data-id"), sb = X().sb;
-    if (a === "save-mine") { t.disabled = true; await saveMine(); t.disabled = false; }
+    if (a === "copy-join") { var ji = el("st-join"); try { await navigator.clipboard.writeText(ji.value); toast("Link copied."); } catch (er) { ji.select(); toast("Select the link and copy it."); } }
+    else if (a === "app-ok" || a === "app-no") {
+      var ap = (S.apps || []).find(function (x) { return x.id === id; }) || {};
+      if (a === "app-no" && !confirm("Decline " + (ap.store_name || "this application") + "?")) return;
+      t.disabled = true;
+      var rv = await sb.rpc("review_seller_application", { p_id: id, p_approve: a === "app-ok" });
+      if (rv.error) { t.disabled = false; toast("Didn’t save: " + rv.error.message); return; }
+      toast(a === "app-ok" ? "Approved. " + (ap.store_name || "The store") + " can sign in now." : "Declined.");
+      if (a === "app-ok" && window.BBBrickAdmin) { try { await window.BBBrickAdmin.reloadSellers(); } catch (er) {} }
+      renderAll(el("main"));
+    }
+    else if (a === "save-mine") { t.disabled = true; await saveMine(); t.disabled = false; }
     else if (a === "rm-logo") { var rl = await sb.from("sellers").update({ logo_path: "" }).eq("id", A().store.id); if (rl.error) toast(rl.error.message); renderMine(el("main")); }
     else if (a === "fee-paid") {
       var amt = X().toCents((document.querySelector('.fp-amt[data-id="' + id + '"]') || {}).value || ""), note = (document.querySelector('.fp-note[data-id="' + id + '"]') || {}).value || "";

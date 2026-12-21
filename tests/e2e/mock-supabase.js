@@ -15,11 +15,13 @@
       select: function (cols) { if (q.action === "select") q.columns = cols || "*"; else q.returning = true; return b; },
       eq: function (c, v) { q.filters.push({ op: "eq", col: c, val: v }); return b; },
       is: function (c, v) { q.filters.push({ op: "is", col: c, val: v }); return b; },
+      neq: function (c, v) { q.filters.push({ op: "neq", col: c, val: v }); return b; },
       gt: function (c, v) { q.filters.push({ op: "gt", col: c, val: v }); return b; },
       in: function (c, v) { q.filters.push({ op: "in", col: c, val: v }); return b; },
       order: function (c, o) { q.order = { col: c, asc: !o || o.ascending !== false }; return b; },
       limit: function (n) { q.limit = n; return b; },
       single: function () { q.single = true; return b; },
+      maybeSingle: function () { q.single = "maybe"; return b; },
       update: function (v) { q.action = "update"; q.values = v; return b; },
       insert: function (v) { q.action = "insert"; q.values = v; return b; },
       delete: function () { q.action = "delete"; return b; },
@@ -29,7 +31,7 @@
   }
   var client = {
     auth: {
-      getSession: async function () { var u = uid(); return { data: { session: u ? { user: { id: u, is_anonymous: localStorage.getItem("mock-anon") === "1", email: localStorage.getItem("mock-email") } } : null } }; },
+      getSession: async function () { var u = uid(); return { data: { session: u ? { user: { id: u, is_anonymous: localStorage.getItem("mock-anon") === "1", email: localStorage.getItem("mock-email"), user_metadata: (JSON.parse(localStorage.getItem("mock-meta") || "{}").user_metadata) || {} } } : null } }; },
       signInAnonymously: async function () { var u = crypto.randomUUID(); localStorage.setItem("mock-uid", u); localStorage.setItem("mock-anon", "1"); return { data: { user: { id: u } }, error: null }; },
       signInWithPassword: async function (c) {
         if (c.email === "seller@example.com" && c.password === "test-password") { login("00000000-0000-0000-0000-00000000000a", c.email); return { data: {}, error: null }; }

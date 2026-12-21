@@ -12,6 +12,9 @@
     // A store's short address: /s/<store> opens that store's page.
     var s = p.match(/^(.*?\/)s\/([a-z0-9-]{2,30})\/?$/i);
     if (s) location.replace(s[1] + "brick.html?store=" + encodeURIComponent(s[2].toLowerCase()) + location.hash);
+    // The seller registration link: /seller/join opens the application form.
+    var j = p.match(/^(.*?\/)seller\/(join|apply|register)\/?$/i);
+    if (j) location.replace(j[1] + "seller/?join" + location.hash);
   })();
 </script>
 <style>

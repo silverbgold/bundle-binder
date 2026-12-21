@@ -40,7 +40,7 @@ async function table(c, q) {
   const t = ident(q.table), params = [];
   const cond = (f) => f.op === "is" ? `${ident(f.col)} is null`
     : f.op === "in" ? (params.push(f.val), `${ident(f.col)}::text = any($${params.length}::text[])`)
-    : (params.push(val(f.val)), `${ident(f.col)} ${f.op === "gt" ? ">" : "="} $${params.length}`);
+    : (params.push(val(f.val)), `${ident(f.col)} ${f.op === "gt" ? ">" : f.op === "neq" ? "<>" : "="} $${params.length}`);
   const whereSql = () => { const w = q.filters.map(cond); return w.length ? " where " + w.join(" and ") : ""; };
   const W = q.action === "select" || q.action === "delete" ? whereSql() : "";
   let rows;
@@ -70,6 +70,7 @@ async function table(c, q) {
   } else if (q.action === "delete") {
     rows = (await c.query(`delete from public.${t}${W} returning *`, params)).rows;
   }
+  if (q.single === "maybe") { if (rows.length > 1) throw new Error("JSON object requested, multiple rows returned"); return rows[0] || null; }
   if (q.single) { if (rows.length !== 1) throw new Error("JSON object requested, multiple (or no) rows returned"); return rows[0]; }
   return rows;
 }

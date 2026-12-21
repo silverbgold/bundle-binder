@@ -7,6 +7,7 @@
     app.innerHTML = '<div class="wrap"><div class="panel" style="margin-top:40px"><h2>Almost there</h2><p class="note">Add your Supabase URL and anon key to config.js first.</p></div></div>';
     return;
   }
+  var JOIN = /[?&]join(=|&|$)/.test(location.search);   // the seller registration link
   var RESET = /[?&]reset(=|&|$)/.test(location.search);   // the "Forgot password?" tab
   var RECOVERY = /[#&?]type=recovery/.test(location.hash + location.search);   // opened a password-reset email link
   var sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseAnonKey);
@@ -29,7 +30,7 @@
     if (RESET && !RECOVERY) return resetView();
     var s = await sb.auth.getSession();
     var user = s.data && s.data.session && s.data.session.user;
-    if (!user || user.is_anonymous) return INVITE ? inviteView() : loginView();
+    if (!user || user.is_anonymous) return INVITE ? inviteView() : JOIN ? joinView() : loginView();
     if (RECOVERY) return newPassView();
     if (INVITE) {
       var ci = await sb.rpc("claim_seller_invite", { p_code: INVITE });
@@ -41,10 +42,7 @@
     }
     var r = await sb.rpc("my_access");
     if (r.error && /my_access/.test(r.error.message || "")) r = await sb.rpc("is_admin").then(function (x) { return { data: x.data ? { owner: true, fee_pct: 0, store: null } : null }; });   // before stores.sql is run
-    if (!r.data) {
-      app.innerHTML = '<div class="wrap"><div class="panel" style="margin-top:40px;display:flex;flex-direction:column;gap:10px"><h2>Not a seller account</h2><p class="note">You’re signed in as ' + esc(user.email || "a buyer") + ', but this account isn’t set up as a seller. In Supabase, run:<br><code>insert into admins values (\'' + esc(user.id) + '\');</code></p><button class="btn" data-act="signout">Sign out</button></div></div>';
-      return;
-    }
+    if (!r.data) return applicantView(user);
     A.me = r.data; A.owner = !!r.data.owner; A.store = r.data.store || null;
     await loadAll();
     if (!A.owner) A.tab = "sales";
@@ -87,6 +85,72 @@
       setTimeout(function () { btn.disabled = false; }, r.error ? 0 : 60000);
     });
   }
+  /* ---------- seller registration link (?join): apply, then the owner approves ---------- */
+  function panel(h) { return '<div class="wrap"><div class="panel" style="margin:60px auto;max-width:440px;display:flex;flex-direction:column;gap:12px">' + h + '</div></div>'; }
+  function joinLink() { return location.origin + location.pathname.replace(/[^/]*$/, "") + "?join"; }
+  function storeFields(v) {
+    v = v || {};
+    return '<label class="field">Your name<input id="j-name" maxlength="60" autocomplete="name" required value="' + esc(v.name || "") + '"></label>'
+      + '<label class="field">Store name<input id="j-store" maxlength="60" required placeholder="What buyers will see" value="' + esc(v.store_name || "") + '"></label>'
+      + '<label class="field">What do you sell? (optional)<textarea id="j-about" rows="3" maxlength="600" placeholder="e.g. vintage baseball, Pokémon, where you sell now">' + esc(v.about || "") + '</textarea></label>';
+  }
+  function readStore() { return { name: document.getElementById("j-name").value.trim(), store_name: document.getElementById("j-store").value.trim(), about: document.getElementById("j-about").value.trim() }; }
+  function joinView(mode, note) {
+    mode = mode || "new";
+    app.innerHTML = '<div class="wrap"><form class="panel" id="join" style="margin:60px auto;max-width:440px;display:flex;flex-direction:column;gap:12px"><h2>' + (mode === "new" ? 'Apply to open a store' : 'Sign in to apply') + '</h2>'
+      + '<p class="note">Sell your cards on ' + "Brick Room" + ' with your own store page. Fill this in and we’ll review it. Once you’re approved, sign in here to set up your store.</p>'
+      + (mode === "new" ? storeFields() : '')
+      + '<label class="field">Email<input id="j-email" type="email" autocomplete="username" required></label>'
+      + '<label class="field">Password<input id="j-pass" type="password" autocomplete="' + (mode === "new" ? 'new-password' : 'current-password') + '" ' + (mode === "new" ? 'minlength="8" ' : '') + 'required></label>'
+      + (mode === "new" ? '<label class="field">Password again<input id="j-pass2" type="password" autocomplete="new-password" minlength="8" required></label>' : '')
+      + '<button class="btn primary" type="submit">' + (mode === "new" ? 'Send application' : 'Sign in') + '</button>'
+      + '<p class="note">By applying you agree to the <a href="terms.html" target="_blank" rel="noopener">Terms</a> (including the rules for stores) and <a href="privacy.html" target="_blank" rel="noopener">Privacy policy</a>.</p>'
+      + '<p class="' + (note && note.ok ? 'note' : 'warn') + '" id="j-msg" role="status"' + (note ? '' : ' hidden') + '>' + esc(note ? note.text : '') + '</p>'
+      + '<p class="note">' + (mode === "new" ? 'Already have an account? <a href="javascript:void 0" id="j-mode" data-m="old">Sign in instead</a>' : 'New here? <a href="javascript:void 0" id="j-mode" data-m="new">Create an account</a>') + '</p></form></div>';
+    document.getElementById("j-mode").addEventListener("click", function (e) { e.preventDefault(); joinView(e.target.getAttribute("data-m")); });
+    document.getElementById("join").addEventListener("submit", async function (e) {
+      e.preventDefault();
+      var msg = document.getElementById("j-msg"), btn = e.target.querySelector("button[type=submit]"), email = document.getElementById("j-email").value.trim(), pass = document.getElementById("j-pass").value;
+      function say(t, ok) { msg.textContent = t; msg.className = ok ? "note" : "warn"; msg.hidden = false; }
+      var st = mode === "new" ? readStore() : null;
+      if (mode === "new" && pass !== document.getElementById("j-pass2").value) return say("The two passwords don’t match.");
+      btn.disabled = true;
+      var r = mode === "new" ? await sb.auth.signUp({ email: email, password: pass, options: { data: { name: st.name, seller_apply: st }, emailRedirectTo: joinLink() } }) : await sb.auth.signInWithPassword({ email: email, password: pass });
+      btn.disabled = false;
+      if (r.error) return say((mode === "new" ? "Couldn’t create the account: " : "Couldn’t sign in: ") + r.error.message + (/registered|exists/i.test(r.error.message) ? " Tap “Sign in instead”." : ""));
+      if (!r.data.session) { joinView("old", { ok: true, text: "Almost there: we emailed " + email + " a link to confirm the address. Open it and your application is sent." }); return; }
+      boot();
+    });
+  }
+  async function applicantView(user) {
+    var q = await sb.from("seller_applications").select("*").eq("user_id", user.id).maybeSingle(), ap = q.data;
+    var pending = (user.user_metadata || {}).seller_apply;
+    if (!ap && pending && pending.store_name) {   // signed up through the link and just confirmed the email: send it now
+      var ra = await sb.rpc("apply_seller", { p_name: pending.name || "", p_store_name: pending.store_name, p_about: pending.about || "" });
+      if (!ra.error) ap = ra.data;
+    }
+    var who = '<p class="note">Signed in as ' + esc(user.email || "") + '.</p><button class="btn ghost" data-act="signout">Sign out</button>';
+    if (ap && ap.status === "pending") {
+      app.innerHTML = panel('<h2>Application sent</h2><p class="note">Thanks' + (ap.name ? ', ' + esc(ap.name) : '') + '! Your application for <b>' + esc(ap.store_name) + '</b> is waiting for approval. Once it’s approved, sign in here and your store dashboard opens.</p>'
+        + '<button class="btn" id="j-recheck">Check again</button>' + who);
+      document.getElementById("j-recheck").addEventListener("click", function () { boot(); });
+      return;
+    }
+    if (ap || JOIN) {
+      app.innerHTML = '<div class="wrap"><form class="panel" id="apply" style="margin:60px auto;max-width:440px;display:flex;flex-direction:column;gap:12px"><h2>' + (ap ? 'Application not approved' : 'Apply to open a store') + '</h2>'
+        + '<p class="note">' + (ap ? 'Your application for <b>' + esc(ap.store_name) + '</b> wasn’t approved this time. You can add more detail and send it again.' : 'Tell us about your store and we’ll review it.') + '</p>'
+        + storeFields(ap || { name: (user.user_metadata || {}).name }) + '<button class="btn primary" type="submit">Send application</button><p class="warn" id="j-msg" hidden></p>' + who + '</form></div>';
+      document.getElementById("apply").addEventListener("submit", async function (e) {
+        e.preventDefault(); var st = readStore(), btn = e.target.querySelector("button[type=submit]"); btn.disabled = true;
+        var rr = await sb.rpc("apply_seller", { p_name: st.name, p_store_name: st.store_name, p_about: st.about }); btn.disabled = false;
+        if (rr.error) { var m = document.getElementById("j-msg"); m.textContent = rr.error.message; m.hidden = false; return; }
+        boot();
+      });
+      return;
+    }
+    app.innerHTML = panel('<h2>Not a seller account</h2><p class="note">You’re signed in as ' + esc(user.email || "a buyer") + ', but this account isn’t set up as a seller.</p><a class="btn primary" href="' + esc(location.pathname) + '?join">Apply to open a store</a><button class="btn ghost" data-act="signout">Sign out</button>');
+  }
+
   function newPassView() {
     app.innerHTML = '<div class="wrap"><form class="panel" id="newpass" style="margin:60px auto;max-width:380px;display:flex;flex-direction:column;gap:12px"><h2>Choose a new password</h2>'
       + '<label class="field">New password<input id="np1" type="password" autocomplete="new-password" minlength="8" required></label><label class="field">New password again<input id="np2" type="password" autocomplete="new-password" minlength="8" required></label>'

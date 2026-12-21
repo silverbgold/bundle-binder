@@ -18,6 +18,7 @@ function setupDb() {
   psql(["-d", DB, "-f", path.join(H.ROOT, "supabase/brick.sql")]);
   psql(["-d", DB, "-f", path.join(H.ROOT, "supabase/seller_invites.sql")]);
   psql(["-d", DB, "-f", path.join(H.ROOT, "supabase/stores.sql")]);
+  psql(["-d", DB, "-f", path.join(H.ROOT, "supabase/seller_applications.sql")]);
   psql(["-d", DB], `
     grant usage on all sequences in schema public to anon, authenticated;
     insert into admins values ('${ADMIN}');
@@ -309,6 +310,27 @@ const gotIt = (page) => page.waitForSelector(".gotit .gt", { timeout: 8000 }).th
   await S.click('[data-act="tab"][data-tab="stores"]'); await S.waitForSelector("#st-fee");
   await S.screenshot({ path: path.join(__dirname, "shot-owner-stores.png"), fullPage: true });
   ok((await S.textContent("#main")).includes("Jordan's Card Room"), "the owner's Stores tab lists Jordan's store with its fees");
+  // the seller registration link: Pat applies, the owner approves, Pat's store opens
+  ok((await S.inputValue("#st-join")) === base + "/seller/join", "the Stores tab shows the seller registration link to share");
+  const Pt = await newBuyer(browser, base, mock, { path: "/seller/join" });
+  await Pt.waitForSelector("#join");
+  ok(new URL(Pt.url()).search === "?join" && (await Pt.textContent("#join")).includes("Apply to open a store"), "/seller/join opens “Apply to open a store”");
+  await Pt.fill("#j-name", "Pat"); await Pt.fill("#j-store", "Pat Pulls"); await Pt.fill("#j-about", "Vintage baseball, mostly 80s");
+  await Pt.fill("#j-email", "pat@example.com"); await Pt.fill("#j-pass", "password123"); await Pt.fill("#j-pass2", "password123"); await Pt.click('#join button[type="submit"]');
+  await Pt.waitForSelector("text=Application sent");
+  const pid = await Pt.evaluate(() => localStorage.getItem("mock-uid"));
+  ok((await q1("select status, store_name, about from seller_applications where user_id = '" + pid + "'")).store_name === "Pat Pulls" && !(await q1("select 1 from admins where user_id = '" + pid + "'")), "applying saves Pat's application as pending, with no dashboard access yet");
+  await S.click('[data-act="tab"][data-tab="sales"]'); await S.click('[data-act="tab"][data-tab="stores"]'); await S.waitForSelector('[data-st="app-ok"]');
+  ok((await S.textContent("#main")).includes("Seller applications (1)") && (await S.textContent("#main")).includes("Vintage baseball, mostly 80s"), "the owner sees Pat's application in the Stores tab");
+  await S.screenshot({ path: path.join(__dirname, "shot-applications.png"), fullPage: true });
+  await S.click('tr:has-text("Pat Pulls") [data-st="app-ok"]');
+  await S.waitForFunction(() => !document.querySelector('[data-st="app-ok"]') && document.getElementById("main").textContent.includes("No applications waiting"));
+  const PS = await q1("select s.name, s.slug from admins a join sellers s on s.id = a.seller_id where a.user_id = '" + pid + "'");
+  ok(PS && PS.name === "Pat Pulls" && PS.slug === "pat-pulls", "Approve makes the Pat Pulls store and Pat's store login");
+  await Pt.click("#j-recheck"); await Pt.waitForSelector('[data-act="tab"][data-tab="mystore"]');
+  ok((await Pt.textContent("header h1")).includes("Pat Pulls") && (await Pt.locator('[data-act="tab"][data-tab="settings"]').count()) === 0, "once approved, Pat gets their own store dashboard");
+  await Pt.context().close();
+  await pool.query("delete from admins where user_id = $1", [pid]);
   const K2 = await newBuyer(browser, base, mock, { path: "/seller/?invite=" + code });
   await K2.waitForSelector("#invite"); await K2.fill("#i-email", "jordan2@example.com"); await K2.fill("#i-pass", "password123"); await K2.fill("#i-pass2", "password123"); await K2.click('#invite button[type="submit"]');
   await K2.waitForSelector("text=Invite didn’t work");
