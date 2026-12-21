@@ -2,7 +2,7 @@
 // Deploy with --no-verify-jwt: the database calls it with no login. It's safe to call by anyone: it only takes an
 // application id, looks the application up itself, and emails at most once per application.
 // Secrets needed: RESEND_API_KEY. Optional: ALERT_FROM (default "Brick Room <noreply@brickroomhq.com>"),
-// ALERT_TO (send here instead of the owner login's email), SITE_URL (default https://brickroomhq.com).
+// ALERT_TO (send here instead of private_settings.alert_users' emails), SITE_URL (default https://brickroomhq.com).
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
 
 const db = createClient(Deno.env.get("SUPABASE_URL") ?? "", Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "");
@@ -15,8 +15,8 @@ const done = (msg: string, status = 200) => new Response(JSON.stringify({ ok: st
 async function recipients(): Promise<string[]> {
   const to = (Deno.env.get("ALERT_TO") ?? "").split(",").map((x) => x.trim()).filter(Boolean);
   if (to.length) return to;
-  const p = await db.from("private_settings").select("applications_owner").eq("id", 1).maybeSingle();
-  let ids: string[] = p.data?.applications_owner ? [p.data.applications_owner] : [];
+  const p = await db.from("private_settings").select("applications_reviewers, alert_users").eq("id", 1).maybeSingle();
+  let ids: string[] = p.data?.alert_users?.length ? p.data.alert_users : (p.data?.applications_reviewers ?? []);
   if (!ids.length) ids = ((await db.from("admins").select("user_id").is("seller_id", null)).data ?? []).map((a) => a.user_id);
   const emails: string[] = [];
   for (const id of ids) { const u = await db.auth.admin.getUserById(id); if (u.data?.user?.email) emails.push(u.data.user.email); }

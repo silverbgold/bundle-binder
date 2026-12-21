@@ -12,16 +12,19 @@ create table if not exists seller_applications (
 alter table seller_applications add column if not exists notified_at timestamptz;
 alter table seller_applications enable row level security;
 
--- Only one owner login sees and reviews applications (and gets the alert emails). Private: no API access at all;
--- change it only in the Supabase SQL editor: update private_settings set applications_owner = '<user id>' where id = 1;
--- (null = every owner login)
-create table if not exists private_settings (id int primary key default 1 check (id = 1), applications_owner uuid);
+-- Which owner logins see and review applications, and which get the alert emails. Private: no API access at all;
+-- change it only in the Supabase SQL editor, e.g.
+--   update private_settings set applications_reviewers = array['<user id>', '<user id>']::uuid[], alert_users = array['<user id>']::uuid[] where id = 1;
+-- (an empty reviewer list = every owner login; an empty alert list = every reviewer)
+create table if not exists private_settings (id int primary key default 1 check (id = 1));
+alter table private_settings add column if not exists applications_reviewers uuid[] not null default '{}';
+alter table private_settings add column if not exists alert_users uuid[] not null default '{}';
 insert into private_settings (id) values (1) on conflict (id) do nothing;
 alter table private_settings enable row level security;   -- no policies: only the functions below read it
 revoke all on table private_settings from anon, authenticated;
 create or replace function can_review_apps() returns boolean
 language sql stable security definer set search_path = public as $$
-  select is_admin() and coalesce((select applications_owner from private_settings where id = 1) = auth.uid(), true);
+  select is_admin() and coalesce((select cardinality(applications_reviewers) = 0 or auth.uid() = any(applications_reviewers) from private_settings where id = 1), true);
 $$;
 
 drop policy if exists "own or owner reads applications" on seller_applications;

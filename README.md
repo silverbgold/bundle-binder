@@ -152,7 +152,8 @@ Run `supabase/stores.sql` (after `seller_invites.sql`). Then:
 - **Seller registration link.** Run `supabase/seller_applications.sql` too. Share `https://brickroomhq.com/seller/join`:
   sellers apply with their name, store name and a password, and you approve or decline them under **Stores → Seller applications**.
   Approving makes their store and their store login.
-  Only the owner login set in `private_settings.applications_owner` sees and reviews applications (null = every owner).
+  Only owner logins in `private_settings.applications_reviewers` see and review applications (empty = every owner);
+  `alert_users` get the emails (empty = every reviewer).
 - **Application emails.** Deploy `supabase/functions/notify-seller-application` with `--no-verify-jwt` and add the
   `RESEND_API_KEY` secret (Edge Functions → Secrets). Each new application emails that owner once.
 
