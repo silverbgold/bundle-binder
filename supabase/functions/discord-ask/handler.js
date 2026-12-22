@@ -52,11 +52,14 @@ async function answer(d, s, i, question) {
   } catch { d.log("Discord could not be reached"); }
 }
 
+// Names only, never values. A key pasted into the name box has dots or dashes, so it is not repeated.
+export const nearNames = (names) => names.filter((n) => /discord|bot|token|anthropic|claude|atlas|api_?key/i.test(n) || !/^\w+$/.test(n)).map((n) => (/^\w{1,40}$/.test(n) ? n : "(a name with odd characters)")).join(", ");
+
 // Reads the app's id and public key, adds /ask, and points Discord at this function. Runs only after an owner asks (ask_settings.setup_requested).
 async function setup(d) {
   if (!(await d.takeSetup())) return { ok: false };
   const note = async (ok, setup_note) => { await d.save({ setup_note }); return { ok }; };
-  if (!d.hasBot()) return note(false, "DISCORD_BOT_TOKEN is not saved");
+  if (!d.hasBot()) return note(false, "DISCORD_BOT_TOKEN is not saved. Similar names: " + (nearNames(d.names()) || "none"));
   const me = await d.discord("GET", "/applications/@me"); if (!me.ok) return note(false, "bot token refused: " + me.status);
   const app = await me.json();
   if (app.interactions_endpoint_url && app.interactions_endpoint_url !== d.url) return note(false, "the app already sends commands somewhere else");

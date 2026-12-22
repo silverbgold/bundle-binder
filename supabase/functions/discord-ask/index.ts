@@ -4,13 +4,15 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
 import Anthropic from "npm:@anthropic-ai/sdk@1.18.0";
 import { handle } from "./handler.js";
 
-const env = (n: string) => (Deno.env.get(n) ?? "").trim();
+// a name saved with a stray space or in lower case still counts
+const env = (n: string) => (Deno.env.get(n) ?? Object.entries(Deno.env.toObject()).find(([k]) => k.trim().toUpperCase() === n)?.[1] ?? "").trim();
 const db = createClient(env("SUPABASE_URL"), env("SUPABASE_SERVICE_ROLE_KEY"));
 const rpc = async (fn: string, args = {}) => { const r = await db.rpc(fn, args); if (r.error) throw new Error(r.error.message); return r.data; };
 
 const deps = {
   url: env("SUPABASE_URL") + "/functions/v1/discord-ask",
   hasKey: () => !!env("ANTHROPIC_API_KEY"), hasBot: () => !!env("DISCORD_BOT_TOKEN"),
+  names: () => Object.keys(Deno.env.toObject()),
   settings: async () => { const r = await db.from("ask_settings").select("model, public_key").eq("id", 1).single(); if (r.error) throw new Error(r.error.message); return r.data; },
   save: async (v: Record<string, string>) => { const r = await db.from("ask_settings").update(v).eq("id", 1); if (r.error) throw new Error(r.error.message); },
   allow: (user: string) => rpc("ask_allow", { p_user: user }), facts: () => rpc("ask_facts"), takeSetup: () => rpc("ask_setup_take"),

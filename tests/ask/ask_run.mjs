@@ -8,7 +8,7 @@ const facts = { now: "Mon, Dec 21, 2026, 11:00 PM ET", deposit: 1000, free_ship:
   sales: [{ name: "Tester", store: "Brick Room", state: "upcoming", opens: "Tue, Dec 22, 8:00 PM ET", closes: "Wed, Dec 23, 11:59 PM ET", cards: 270, format: "split", full: 200, a: 100, b: 50, c: 25, d: 25 }] };
 function world(o = {}) {
   const w = { calls: [], asked: [], logs: [], saved: {}, jobs: [] };
-  w.d = { url: "https://x/functions/v1/discord-ask", hasKey: () => o.key !== false, hasBot: () => o.bot !== false, settings: async () => ({ model: "test-model", public_key: pub }),
+  w.d = { url: "https://x/functions/v1/discord-ask", hasKey: () => o.key !== false, hasBot: () => o.bot !== false, names: () => ["HOME", "BOT_TOKEN", "MTU4.abc.def-g"], settings: async () => ({ model: "test-model", public_key: pub }),
     save: async (v) => Object.assign(w.saved, v), allow: async () => o.allow ?? "ok", facts: async () => facts, takeSetup: async () => o.setup ?? false,
     claude: async (p) => { w.asked.push(p); if (o.fail) throw Object.assign(new Error("secret detail"), { status: 529 }); return o.res ?? { stop_reason: "end_turn", content: [{ type: "thinking", thinking: "" }, { type: "text", text: "It’s $10." }] }; },
     discord: async (m, p, b, bot) => { w.calls.push([m, p, b, bot]); return Response.json(p === "/applications/@me" && m === "GET" ? { id: "9", verify_key: pub, interactions_endpoint_url: o.other ?? null } : {}, { status: o.status ?? 200 }); },
@@ -36,5 +36,5 @@ const setup = (w) => handle(new Request("https://x/f?setup", { method: "POST" })
 w = world(); assert.equal((await setup(w)).ok, false); assert.equal(w.calls.length, 0); ok("setup needs an owner to ask first");
 w = world({ setup: true }); assert.equal((await setup(w)).ok, true); assert.deepEqual(w.calls.map((c) => c[0] + c[1]), ["GET/applications/@me", "POST/applications/9/commands", "PATCH/applications/@me"]); assert.equal(w.saved.public_key, pub); assert.equal(w.saved.setup_note, "ready"); ok("setup adds the command and the address");
 w = world({ setup: true, other: "https://elsewhere" }); assert.equal((await setup(w)).ok, false); assert.equal(w.calls.length, 1); ok("setup won't take over an app that's in use");
-w = world({ setup: true, bot: false }); await setup(w); assert.match(w.saved.setup_note, /not saved/); ok("setup says when the token is missing");
+w = world({ setup: true, bot: false }); await setup(w); assert.match(w.saved.setup_note, /not saved.*BOT_TOKEN, \(a name/); assert.ok(!w.saved.setup_note.includes("MTU4")); ok("setup says when the token is missing, without repeating a key");
 console.log("ALL ASK HANDLER TESTS PASSED");
