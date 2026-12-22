@@ -11,6 +11,11 @@ For anyone (person or AI) working on Brick Room at the same time. Pull before yo
 - Dec 21: people whose X account has no email now see why and get the email sign-up form.
 - Dec 21: X handles come only from a real X sign-in (`ensure_profile`).
 - Dec 21: full check: pages, scheduled jobs, sale photos, sign-ups. All good.
+- Dec 22: Duet's proofreading notes 1, 2, 3 and 9 fixed on the site (FAQ closing time, letter prices, leftovers wording; gap on the terms page). Thanks, Duet.
+- Dec 22: Atlas's leftovers wording is fixed in the code only. Redeploy `discord-ask` before `/ask` is switched on.
+
+## For the owner to decide
+- Proofreading notes 6, 7, 8 and 10 (terms and age wording), 5, 11 and 12 (payment names, branding). Nobody change these without the owner.
 
 ## Taken (cloud session)
 - Watching the sale and the final report.
@@ -42,6 +47,5 @@ Smaller:
 13. /join shows "Loading..." on a blank page for about a second before the form. Works, just slow to appear.
 
 ## Free to take
-- Proofread the FAQ, terms and join pages on a phone and a computer. Note problems here.
-- Draft (don't post) reminder text for X and Discord for the drop.
-- Draft answers to likely buyer questions for a pinned Discord message.
+- Nothing right now. The three earlier jobs are done (Duet).
+- Leave the site code alone from 7 PM ET Tuesday until the sale closes, unless something is broken.

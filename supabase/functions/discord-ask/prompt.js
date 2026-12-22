@@ -22,7 +22,7 @@ Invoices and paying: you get an invoice in your Account after each sale. Pay the
 Shipping: starting a stack costs a ${dep} shipping and handling deposit. If the stack reaches ${fs} within two sales, the deposit is credited back. If not, it covers shipping. The store ships paid cards to the address in your Account when the stack is ready or you ask.
 Gold star VIP: trusted buyers, for example after ${f.vip_after} paid stacks. They can carry up to ${money(f.vip_limit)} in unpaid claims, skip the deposit and don't have to pay between sales. If they don't reach ${fs} in two sales they pay their cards plus ${dep} shipping. The store decides who is a VIP.
 Problems: sales are final, but if a card arrives damaged, is the wrong card, is materially different from its photos or description, or the package is lost, tell the store within 7 days of delivery (or of the expected delivery date for a lost package), with photos if you can. The store will replace, refund or credit it.
-Leftovers: unsold cards stay in the Leftovers tab at a listed price.
+Leftovers: unsold cards stay up at a listed price. Tap "Search leftovers" on the Open Stacks page.
 Accounts: sign up free at https://brickroomhq.com/join with email or X. You must be 18 to claim or sell; ages 13 to 17 need a parent or guardian who agrees to the terms. One account per person. Open stacks from X are waiting when you sign in with X.
 Stores: Brick Room hosts several stores, each run by its own seller who sends the invoices and ships the cards. Buyers pay no marketplace fee.
 Selling: apply at https://brickroomhq.com/seller/join and an owner reviews it. Stores pay Brick Room ${f.fee_pct}% of the card total on their invoices. Sellers must own genuine cards, describe them honestly and ship promptly.

@@ -570,14 +570,14 @@
     var s = B.settings || {}, fs = money(s.free_ship_cents || 7500), dep = money(s.deposit_cents || 1000);
     var q = [
       ["How do I claim?", "Tap a board to zoom in, tap a card to open it bigger, pick Full or A, B, C or D, and confirm. A tap never claims a card by itself. After you confirm, a 3-2-1 countdown runs: cancel during it to undo."],
-      ["What do the letters mean?", "Using the $2 box: A $2 is the top claim. B $1. C is cleanup: you get every leftover card on that board at 50¢ each. D 50¢ for one card, and only if nobody claims C. Higher letters beat lower ones; with the same letter, the first confirmed tap wins."],
+      ["What do the letters mean?", "A is the top claim, then B. C is cleanup: you get every leftover card on that board at the C price each. D is for one card, and only if nobody claims C. Each sale sets its own price for each letter, and you see it before you confirm. Higher letters beat lower ones; with the same letter, the first confirmed tap wins."],
       ["What if I get outbid?", "Every card shows its top letter and who holds it. If someone tops your letter, you get an outbid alert and that claim comes off your running total. While the board is open you can raise: tap the card, pick a higher letter, confirm."],
-      ["When do sales close?", "Posts close at 11:59 PM ET on day 3. Results lock automatically. No replies or likes needed."],
+      ["When do sales close?", "Each sale has its own closing time, in Eastern Time. While a sale is open, its countdown shows how long is left. Results lock automatically. No replies or likes needed."],
       ["How does shipping work?", "When you start a stack you pay a " + dep + " shipping and handling deposit. If your Brick reaches " + fs + ", the deposit is credited back. If it stays under " + fs + ", it covers shipping. Everyone gets two sales to reach " + fs + ". Gold star VIPs skip the deposit."],
       ["Do I pay after every sale?", "Yes: you get an invoice after every sale. Pay with Venmo, Zelle or Cash App within 7 days and put your stack number in the note. If you’re not a gold star VIP, pay before the next sale to keep claiming."],
       ["What is a gold star VIP?", "Trusted buyers (for example after 3 paid stacks) can carry up to $200 in unpaid claims, skip the deposit and don’t pay between sales. If they don’t reach " + fs + " in two sales, they pay their cards plus " + dep + " shipping."],
       ["I had an open stack on X.", "Sign in with X and your open stack and running total are already waiting. Ship it or keep building. No deposit."],
-      ["What about cards that didn’t sell?", "They stay in the archive at their box price. Search Leftovers and add one to your Brick or ship it now."],
+      ["What about cards that didn’t sell?", "They stay in the archive at their box price. Tap “Search leftovers” on Open Stacks, find a card and add it to your Brick or ship it now."],
       ["Can I choose how many cards I see?", "Yes: 4, 6, 9 or 16 at a time, up to the board’s size. Card numbers never change. With big cards you can turn on quick claim buttons."]
     ];
     return '<h2 class="sec">How it works</h2><div class="faq">' + q.map(function (x) { return '<details class="panel"><summary>' + esc(x[0]) + '</summary><p>' + esc(x[1]) + '</p></details>'; }).join("") + (s.brick_faq ? '<div class="panel"><p>' + esc(s.brick_faq).replace(/\n/g, "<br>") + '</p></div>' : '') + '</div>';
