@@ -161,6 +161,12 @@ Run `supabase/stores.sql` (after `seller_invites.sql`). Then:
   `--no-verify-jwt`. Save channel webhook URLs as the Edge Function secrets `DISCORD_DROPS_WEBHOOK` (new drops, openings, last
   calls) and `DISCORD_OWNER_WEBHOOK` (applications, feedback, weekly summary). Test with
   `insert into discord_posts (kind) values ('test_drops'), ('test_owner');`; it posts within a minute.
+- **Atlas, the `/ask` command in Discord.** Run `supabase/ask.sql` (after `discord.sql`) and deploy `supabase/functions/discord-ask`
+  with `--no-verify-jwt`. Save the Edge Function secrets `ANTHROPIC_API_KEY` and `DISCORD_BOT_TOKEN`, choose a model with
+  `update ask_settings set model = '<model id>', setup_requested = true;`, then send a POST to the function with `?setup`.
+  `select setup_note from ask_settings;` says `ready` or what's missing. The bot sees only public settings and published sales
+  (`ask_facts()`). Limits, an on/off switch and extra notes for it (`extra`) are in `ask_settings`; its knowledge is in `prompt.js`,
+  so update that when the FAQ or terms change. Test with `node tests/ask/ask_run.mjs`.
 - **Weekly summary email.** Run `supabase/weekly_summary.sql` (after `seller_applications.sql`) and deploy
   `supabase/functions/weekly-summary` with `--no-verify-jwt`. Every Monday at 13:00 UTC it emails the `alert_users` last week's
   numbers next to the week before, and open feedback grouped by request, most people first. It uses the same `RESEND_API_KEY`.
