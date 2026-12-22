@@ -161,6 +161,7 @@ Run `supabase/stores.sql` (after `seller_invites.sql`). Then:
   `--no-verify-jwt`. Save channel webhook URLs as the Edge Function secrets `DISCORD_DROPS_WEBHOOK` (new drops, openings, last
   calls) and `DISCORD_OWNER_WEBHOOK` (applications, feedback, weekly summary). Test with
   `insert into discord_posts (kind) values ('test_drops'), ('test_owner');`; it posts within a minute.
+- **Sellers can't claim in their own sales.** Run `supabase/own_claims.sql` last. A store login is blocked in its own store's sales; an owner login in Brick Room's own sales.
 - **Atlas, the `/ask` command in Discord.** Run `supabase/ask.sql` (after `discord.sql`) and deploy `supabase/functions/discord-ask`
   with `--no-verify-jwt`. Save the Edge Function secrets `ANTHROPIC_API_KEY` and `DISCORD_BOT_TOKEN`, choose a model with
   `update ask_settings set model = '<model id>', setup_requested = true;`, then send a POST to the function with `?setup`.

@@ -15,6 +15,7 @@
     not_signed_in: "Sign in to claim cards.",
     account_required: "Sign in or create a free account to claim cards.",
     blocked: "Your account can’t claim right now. Message Brick through Feedback.",
+    own_sale: "This is your own store’s sale, so you can’t claim cards in it. You can claim in any other store’s sale.",
     not_open_yet: "This sale hasn’t opened yet.",
     closed: "This board is closed.",
     not_available: "That card isn’t available anymore.",

@@ -4,23 +4,26 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 psql -qc 'drop database if exists bb_test' -c 'create database bb_test'
-psql -d bb_test -q -v ON_ERROR_STOP=1 -f tests/stubs.sql -f schema.sql -f brick.sql -f seller_invites.sql -f stores.sql -f seller_applications.sql -f weekly_summary.sql -f discord.sql -f ask.sql >/dev/null 2>&1
+psql -d bb_test -q -v ON_ERROR_STOP=1 -f tests/stubs.sql -f schema.sql -f brick.sql -f seller_invites.sql -f stores.sql -f seller_applications.sql -f weekly_summary.sql -f discord.sql -f ask.sql -f own_claims.sql >/dev/null 2>&1
 psql -d bb_test -q -v ON_ERROR_STOP=1 -f tests/holds_test.sql 2>&1 | grep -E '^psql:.*NOTICE:  ok|ALL HOLD TESTS PASSED|FAIL|ERROR' | sed 's/^psql:[^ ]* NOTICE:  //'
 psql -qc 'drop database if exists bb_brick' -c 'create database bb_brick'
-psql -d bb_brick -q -v ON_ERROR_STOP=1 -f tests/stubs.sql -f schema.sql -f brick.sql -f seller_invites.sql -f stores.sql -f seller_applications.sql -f weekly_summary.sql -f discord.sql -f ask.sql >/dev/null 2>&1
+psql -d bb_brick -q -v ON_ERROR_STOP=1 -f tests/stubs.sql -f schema.sql -f brick.sql -f seller_invites.sql -f stores.sql -f seller_applications.sql -f weekly_summary.sql -f discord.sql -f ask.sql -f own_claims.sql >/dev/null 2>&1
 psql -d bb_brick -q -v ON_ERROR_STOP=1 -f tests/brick_test.sql 2>&1 | grep -E 'NOTICE:  ok|ALL BRICK TESTS PASSED|FAIL|ERROR' | sed 's/^.*NOTICE:  //'
 psql -qc 'drop database if exists bb_stores' -c 'create database bb_stores'
-psql -d bb_stores -q -v ON_ERROR_STOP=1 -f tests/stubs.sql -f schema.sql -f brick.sql -f seller_invites.sql -f stores.sql -f seller_applications.sql -f weekly_summary.sql -f discord.sql -f ask.sql >/dev/null 2>&1
+psql -d bb_stores -q -v ON_ERROR_STOP=1 -f tests/stubs.sql -f schema.sql -f brick.sql -f seller_invites.sql -f stores.sql -f seller_applications.sql -f weekly_summary.sql -f discord.sql -f ask.sql -f own_claims.sql >/dev/null 2>&1
 psql -d bb_stores -q -v ON_ERROR_STOP=1 -f tests/stores_test.sql 2>&1 | grep -E 'NOTICE:  ok|ALL STORE TESTS PASSED|FAIL|ERROR' | sed 's/^.*NOTICE:  //'
 psql -qc 'drop database if exists bb_apply' -c 'create database bb_apply'
-psql -d bb_apply -q -v ON_ERROR_STOP=1 -f tests/stubs.sql -f schema.sql -f brick.sql -f seller_invites.sql -f stores.sql -f seller_applications.sql -f weekly_summary.sql -f discord.sql -f ask.sql >/dev/null 2>&1
+psql -d bb_apply -q -v ON_ERROR_STOP=1 -f tests/stubs.sql -f schema.sql -f brick.sql -f seller_invites.sql -f stores.sql -f seller_applications.sql -f weekly_summary.sql -f discord.sql -f ask.sql -f own_claims.sql >/dev/null 2>&1
 psql -d bb_apply -q -v ON_ERROR_STOP=1 -f tests/applications_test.sql 2>&1 | grep -E 'NOTICE:  ok|ALL APPLICATION TESTS PASSED|FAIL|ERROR' | sed 's/^.*NOTICE:  //'
 psql -qc 'drop database if exists bb_weekly' -c 'create database bb_weekly'
-psql -d bb_weekly -q -v ON_ERROR_STOP=1 -f tests/stubs.sql -f schema.sql -f brick.sql -f seller_invites.sql -f stores.sql -f seller_applications.sql -f weekly_summary.sql -f discord.sql -f ask.sql >/dev/null 2>&1
+psql -d bb_weekly -q -v ON_ERROR_STOP=1 -f tests/stubs.sql -f schema.sql -f brick.sql -f seller_invites.sql -f stores.sql -f seller_applications.sql -f weekly_summary.sql -f discord.sql -f ask.sql -f own_claims.sql >/dev/null 2>&1
 psql -d bb_weekly -q -v ON_ERROR_STOP=1 -f tests/weekly_test.sql 2>&1 | grep -E 'NOTICE:  ok|ALL WEEKLY TESTS PASSED|FAIL|ERROR' | sed 's/^.*NOTICE:  //'
 psql -qc 'drop database if exists bb_discord' -c 'create database bb_discord'
-psql -d bb_discord -q -v ON_ERROR_STOP=1 -f tests/stubs.sql -f schema.sql -f brick.sql -f seller_invites.sql -f stores.sql -f seller_applications.sql -f weekly_summary.sql -f discord.sql -f ask.sql >/dev/null 2>&1
+psql -d bb_discord -q -v ON_ERROR_STOP=1 -f tests/stubs.sql -f schema.sql -f brick.sql -f seller_invites.sql -f stores.sql -f seller_applications.sql -f weekly_summary.sql -f discord.sql -f ask.sql -f own_claims.sql >/dev/null 2>&1
 psql -d bb_discord -q -v ON_ERROR_STOP=1 -f tests/discord_test.sql 2>&1 | grep -E 'NOTICE:  ok|ALL DISCORD TESTS PASSED|FAIL|ERROR' | sed 's/^.*NOTICE:  //'
 psql -qc 'drop database if exists bb_ask' -c 'create database bb_ask'
-psql -d bb_ask -q -v ON_ERROR_STOP=1 -f tests/stubs.sql -f schema.sql -f brick.sql -f seller_invites.sql -f stores.sql -f seller_applications.sql -f weekly_summary.sql -f discord.sql -f ask.sql >/dev/null 2>&1
+psql -d bb_ask -q -v ON_ERROR_STOP=1 -f tests/stubs.sql -f schema.sql -f brick.sql -f seller_invites.sql -f stores.sql -f seller_applications.sql -f weekly_summary.sql -f discord.sql -f ask.sql -f own_claims.sql >/dev/null 2>&1
 psql -d bb_ask -q -v ON_ERROR_STOP=1 -f tests/ask_test.sql 2>&1 | grep -E 'NOTICE:  ok|ALL ASK TESTS PASSED|FAIL|ERROR' | sed 's/^.*NOTICE:  //'
+psql -qc 'drop database if exists bb_own' -c 'create database bb_own'
+psql -d bb_own -q -v ON_ERROR_STOP=1 -f tests/stubs.sql -f schema.sql -f brick.sql -f seller_invites.sql -f stores.sql -f seller_applications.sql -f weekly_summary.sql -f discord.sql -f ask.sql -f own_claims.sql >/dev/null 2>&1
+psql -d bb_own -q -v ON_ERROR_STOP=1 -f tests/own_claims_test.sql 2>&1 | grep -E 'NOTICE:  ok|ALL OWN CLAIM TESTS PASSED|FAIL|ERROR' | sed 's/^.*NOTICE:  //'
