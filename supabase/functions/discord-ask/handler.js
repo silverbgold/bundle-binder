@@ -11,7 +11,7 @@ const WAIT = {
   off: "I’m not taking questions right now. The Feedback tab on brickroomhq.com reaches a person."
 };
 export const COMMAND = {
-  name: "ask", type: 1, description: "Ask Atlas a question about Brick Room", contexts: [0], integration_types: [0],
+  name: "ask", type: 1, description: "Ask Atlas a question about Brick Room", contexts: [0, 1], integration_types: [0],
   options: [{ type: 3, name: "question", description: "For example: how does shipping work?", required: true, min_length: 3, max_length: 300 }]
 };
 

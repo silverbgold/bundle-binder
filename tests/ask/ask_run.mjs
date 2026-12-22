@@ -1,6 +1,6 @@
 // Checks the /ask handler with real signatures and stand-ins for the database, Claude and Discord. Usage: node tests/ask/ask_run.mjs
 import assert from "node:assert/strict";
-import { handle } from "../../supabase/functions/discord-ask/handler.js";
+import { COMMAND, handle } from "../../supabase/functions/discord-ask/handler.js";
 import { rules, live, post } from "../../supabase/functions/discord-ask/prompt.js";
 const { subtle } = crypto, hex = (b) => Buffer.from(b).toString("hex"), ok = (m) => console.log("ok   " + m);
 const kp = await subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"]), pub = hex(await subtle.exportKey("raw", kp.publicKey));
@@ -37,4 +37,5 @@ w = world(); assert.equal((await setup(w)).ok, false); assert.equal(w.calls.leng
 w = world({ setup: true }); assert.equal((await setup(w)).ok, true); assert.deepEqual(w.calls.map((c) => c[0] + c[1]), ["GET/applications/@me", "POST/applications/9/commands", "PATCH/applications/@me"]); assert.equal(w.saved.public_key, pub); assert.equal(w.saved.setup_note, "ready"); ok("setup adds the command and the address");
 w = world({ setup: true, other: "https://elsewhere" }); assert.equal((await setup(w)).ok, false); assert.equal(w.calls.length, 1); ok("setup won't take over an app that's in use");
 w = world({ setup: true, bot: false }); await setup(w); assert.match(w.saved.setup_note, /not saved.*BOT_TOKEN, \(a name/); assert.ok(!w.saved.setup_note.includes("MTU4")); ok("setup says when the token is missing, without repeating a key");
+w = world(); await send(w, { ...ask(), member: undefined, user: { id: "dm" } }); assert.equal(w.asked.length, 1); assert.deepEqual(COMMAND.contexts, [0, 1]); ok("/ask works in a direct message too");
 console.log("ALL ASK HANDLER TESTS PASSED");

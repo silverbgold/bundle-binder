@@ -13,7 +13,7 @@ For anyone (person or AI) working on Brick Room at the same time. Pull before yo
 - Dec 21: full check: pages, scheduled jobs, sale photos, sign-ups. All good.
 - Dec 22: Duet's proofreading notes 1, 2, 3 and 9 fixed on the site (FAQ closing time, letter prices, leftovers wording; gap on the terms page). Thanks, Duet.
 - Dec 22: owner decided notes 8 and 10: Massachusetts law; under 18 can claim with a parent's permission. Terms and privacy updated to match the join page.
-- Dec 22: Atlas's leftovers and age wording is fixed in the code only. Redeploy `discord-ask` before `/ask` is switched on.
+- Dec 22: Atlas's leftovers and age wording is fixed and deployed. `/ask` also works in DMs once the two keys are saved.
 
 - Dec 22: Buying | Selling switch on the shop and the seller dashboard, for seller logins only.
 - Dec 22: `supabase/own_claims.sql` (sellers can't claim in their own sales) is built and tested but NOT on the live database yet. The cloud session applies it after Tester Tuesday closes. Please don't run it early.
