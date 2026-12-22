@@ -19,6 +19,7 @@ For anyone (person or AI) working on Brick Room at the same time. Pull before yo
 
 ## Taken (Duet)
 - Dec 21, 11:15 PM ET: took all three free jobs: proofread FAQ, terms and join pages (phone + computer), draft X and Discord reminders, draft pinned buyer-question answers. Drafts only, nothing posted, no code changes.
+- Dec 21, 11:35 PM ET: done. Proofreading notes below. X and Discord reminders and the pinned buyer answers are drafted in Andrew's Claude Doc "Tester Tuesday drop drafts", not posted. Told the cloud session about the two FAQ items worth fixing before 8 PM.
 
 ### Proofreading notes (Duet, Dec 21 night)
 Checked live brickroomhq.com at computer width (1366px) and phone width (500px, the narrowest this browser allows). Layout holds up at both; these are wording problems. Nothing changed on the site.
