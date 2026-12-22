@@ -6,18 +6,22 @@ create table if not exists discord_posts (
   kind text not null check (kind in ('scheduled', 'opened', 'last_call', 'application', 'feedback', 'weekly', 'test_drops', 'test_owner')),
   ref uuid not null default gen_random_uuid(),
   created_at timestamptz not null default now(), sent_at timestamptz,
-  unique (kind, ref)
+  preview boolean not null default false   -- a sample, sent to the owners' channel whatever the sale's state
 );
+alter table discord_posts add column if not exists preview boolean not null default false;
+alter table discord_posts drop constraint if exists discord_posts_kind_ref_key;
+create unique index if not exists discord_posts_once on discord_posts (kind, ref) where not preview;
 alter table discord_posts enable row level security;   -- no policies: server only
 revoke all on table discord_posts from anon, authenticated;
 
 -- what's waiting, with everything the message needs. A newly scheduled sale waits 5 minutes, in case it was published by mistake.
 create or replace function discord_pending() returns json
 language sql stable security definer set search_path = public as $$
-  select coalesce(json_agg(json_build_object('id', d.id, 'kind', d.kind, 'data', case
+  select coalesce(json_agg(json_build_object('id', d.id, 'kind', d.kind, 'preview', d.preview, 'data', case
       when d.kind in ('scheduled', 'opened', 'last_call') then (
         select json_build_object('name', s.name, 'store', sl.name, 'opens_at', s.opens_at, 'closes_at', s.closes_at, 'format', s.format,
                  'full', s.price_full_cents, 'a', s.price_a_cents, 'b', s.price_b_cents, 'c', s.price_c_cents, 'd', s.price_d_cents,
+                 'photos', case when d.kind <> 'scheduled' then (select json_agg(x.p order by x.n) from (select split_part(c.front_path, '#', 1) as p, min(c.num) as n from sale_cards c where c.sale_id = s.id and c.front_path <> '' group by 1 order by 2 limit 4) x) end,
                  'cards', (select count(*) from sale_cards c where c.sale_id = s.id),
                  'left', (select count(*) from sale_cards c where c.sale_id = s.id and c.status = 'open' and not exists (select 1 from claims k where k.card_id = c.id and k.status = 'active')))
           from sales s left join sellers sl on sl.id = s.seller_id where s.id = d.ref)
@@ -26,14 +30,14 @@ language sql stable security definer set search_path = public as $$
       when d.kind = 'weekly' then (select weekly_summary(w.from_at, w.to_at) from weekly_reports w where w.id = d.ref)
     end) order by d.created_at), '[]'::json)
   from (select * from discord_posts d where d.sent_at is null and d.created_at > now() - interval '30 minutes'
-     and case d.kind
+     and case when d.preview then true else case d.kind
        when 'scheduled' then d.created_at <= now() - interval '5 minutes' and exists (select 1 from sales s where s.id = d.ref and s.removed_at is null and sale_state(s) = 'upcoming')
        when 'opened' then exists (select 1 from sales s where s.id = d.ref and s.removed_at is null and sale_state(s) = 'open')
        when 'last_call' then exists (select 1 from sales s where s.id = d.ref and s.removed_at is null and sale_state(s) = 'open')
        when 'application' then exists (select 1 from seller_applications a where a.id = d.ref and a.status = 'pending')
        when 'feedback' then exists (select 1 from feedback f where f.id = d.ref)
        when 'weekly' then exists (select 1 from weekly_reports w where w.id = d.ref)
-       else true end
+       else true end end
      order by d.created_at limit 10) d;
 $$;
 
@@ -47,7 +51,7 @@ begin
     union all select 'application', a.id from seller_applications a where a.status = 'pending' and a.created_at > now() - interval '30 minutes'
     union all select 'feedback', f.id from feedback f where f.created_at > now() - interval '30 minutes'
     union all select 'weekly', w.id from weekly_reports w where not w.preview and w.sent_at > now() - interval '30 minutes'
-  on conflict (kind, ref) do nothing;
+  on conflict (kind, ref) where not preview do nothing;
   if json_array_length(discord_pending()) > 0 and to_regproc('net.http_post') is not null then
     execute 'select net.http_post(url := $1, body := $2, headers := $3, timeout_milliseconds := 20000)'
       using 'https://emvggzohvtokuvwzizdr.supabase.co/functions/v1/discord-post', '{}'::jsonb, '{"Content-Type": "application/json"}'::jsonb;
@@ -57,7 +61,7 @@ revoke all on function discord_pending(), queue_discord() from public, anon, aut
 grant execute on function discord_pending() to service_role;
 
 -- sales already scheduled when this is first run were not published with Discord in mind: no "new drop" post for them
-insert into discord_posts (kind, ref, sent_at) select 'scheduled', id, now() from sales on conflict (kind, ref) do nothing;
+insert into discord_posts (kind, ref, sent_at) select 'scheduled', id, now() from sales on conflict (kind, ref) where not preview do nothing;
 
 do $$ begin
   perform cron.unschedule(jobid) from cron.job where jobname = 'discord-posts';

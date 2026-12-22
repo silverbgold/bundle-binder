@@ -18,14 +18,17 @@ Deno.serve(async (req) => {
     const q = await db.rpc("discord_pending");
     if (q.error) { console.log(q.error.message); return reply({ ok: false }, 500); }
     for (const p of q.data ?? []) {
-      const url = DROPS.includes(p.kind) ? drops : owner; if (!url) continue;
+      const url = DROPS.includes(p.kind) && !p.preview ? drops : owner; if (!url) continue;
+      if (p.data?.photos) p.data.photos = p.data.photos.map((x: string) => /^https?:/.test(x) ? x : `${Deno.env.get("SUPABASE_URL")}/storage/v1/object/public/card-photos/${x.split("/").map(encodeURIComponent).join("/")}`);
       const msg = render(p.kind, p.data, SITE); if (!msg) continue;
       const claim = await db.from("discord_posts").update({ sent_at: new Date().toISOString() }).eq("id", p.id).is("sent_at", null).select("id");
       if (!claim.data?.length) continue;
       let ok = false;
       try {
         // no pings: a sale name or feedback can't mention @everyone
-        const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ username: "Brick Room", allowed_mentions: { parse: [] }, ...msg }) });
+        const post = (m: unknown) => fetch(url + "?with_components=true", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ username: "Brick Room", avatar_url: SITE + "/discord/logo.png", allowed_mentions: { parse: [] }, ...(m as object) }) });
+        let r = await post(msg);
+        if (r.status === 400) { console.log("without the button: " + (await r.text()).slice(0, 300)); r = await post({ embeds: msg.embeds }); }
         ok = r.ok; if (!ok) console.log("Discord answered " + r.status + " for " + p.kind);
       } catch { console.log("Discord could not be reached for " + p.kind); }
       if (ok) sent++; else { failed++; await db.from("discord_posts").update({ sent_at: null }).eq("id", p.id); }

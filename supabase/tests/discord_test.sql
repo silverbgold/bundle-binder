@@ -16,4 +16,6 @@ select pg_temp.check((select count(*) from json_array_elements(discord_pending()
 update discord_posts set created_at = now() - interval '31 minutes';
 select pg_temp.check(json_array_length(discord_pending()) = 0, 'nothing is posted late');
 select pg_temp.check(not has_function_privilege('authenticated', 'discord_pending()', 'execute') and not has_function_privilege('anon', 'queue_discord()', 'execute') and not has_table_privilege('authenticated', 'discord_posts', 'select'), 'visitors cannot read or trigger the queue');
+insert into discord_posts (kind, ref, preview) select 'opened', id, true from sales where name = 'draft';
+select pg_temp.check((select (e->>'preview')::boolean from json_array_elements(discord_pending()) e) and json_array_length(discord_pending()) = 1, 'a preview is sent whatever the sale is doing');
 do $$ begin raise notice 'ALL DISCORD TESTS PASSED'; end $$;
