@@ -157,6 +157,10 @@ Run `supabase/stores.sql` (after `seller_invites.sql`). Then:
   `alert_users` get the emails (empty = every reviewer).
 - **Application emails.** Deploy `supabase/functions/notify-seller-application` with `--no-verify-jwt` and add the
   `RESEND_API_KEY` secret (Edge Functions → Secrets). Each new application emails that owner once.
+- **Discord posts.** Run `supabase/discord.sql` (after `weekly_summary.sql`) and deploy `supabase/functions/discord-post` with
+  `--no-verify-jwt`. Save channel webhook URLs as the Edge Function secrets `DISCORD_DROPS_WEBHOOK` (new drops, openings, last
+  calls) and `DISCORD_OWNER_WEBHOOK` (applications, feedback, weekly summary). Test with
+  `insert into discord_posts (kind) values ('test_drops'), ('test_owner');`; it posts within a minute.
 - **Weekly summary email.** Run `supabase/weekly_summary.sql` (after `seller_applications.sql`) and deploy
   `supabase/functions/weekly-summary` with `--no-verify-jwt`. Every Monday at 13:00 UTC it emails the `alert_users` last week's
   numbers next to the week before, and open feedback grouped by request, most people first. It uses the same `RESEND_API_KEY`.
