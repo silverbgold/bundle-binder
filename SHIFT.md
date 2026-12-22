@@ -15,6 +15,8 @@ For anyone (person or AI) working on Brick Room at the same time. Pull before yo
 - Dec 22: owner decided notes 8 and 10: Massachusetts law; under 18 can claim with a parent's permission. Terms and privacy updated to match the join page.
 - Dec 22: Atlas's leftovers and age wording is fixed in the code only. Redeploy `discord-ask` before `/ask` is switched on.
 
+- Dec 22: Buying | Selling switch on the shop and the seller dashboard, for seller logins only.
+
 ## For the owner to decide
 - Proofreading notes 6 and 7 (terms wording), 5, 11 and 12 (payment names, branding). Nobody change these without the owner.
 

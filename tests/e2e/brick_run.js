@@ -310,6 +310,13 @@ const gotIt = (page) => page.waitForSelector(".gotit .gt", { timeout: 8000 }).th
   ok(JS && JS.name === "Jordan's Cards" && JS.slug === "jordan-s-cards", "the invite made Jordan's Cards and tied Jordan's login to it");
   ok((await J.locator('[data-act="tab"][data-tab="settings"]').count()) === 0 && (await J.locator('[data-act="tab"][data-tab="orders"]').count()) === 0 && (await J.textContent("header h1")).includes("Jordan's Cards"), "Jordan's dashboard is his store: no Settings or Orders, his store name on top");
   await J.waitForSelector('[data-bk="create"]');
+  await J.click('.modeswitch a:has-text("Buying")'); await J.waitForSelector(".bk-tabs");
+  ok(new URL(J.url()).pathname === "/brick.html" && (await J.textContent('.modeswitch [aria-current]')) === "Buying" && (await J.$("#authform")) === null, "a seller switches to Buying without signing in again");
+  if (process.env.SHOTS) { await J.screenshot({ path: process.env.SHOTS + "/sw-buy.png" }); await J.setViewportSize({ width: 390, height: 844 }); await J.screenshot({ path: process.env.SHOTS + "/sw-buy-m.png" }); }
+  await J.click('.modeswitch a:has-text("Selling")'); await J.waitForSelector('[data-bk="create"]');
+  ok(new URL(J.url()).pathname === "/seller/" && (await J.textContent('.modeswitch [aria-current]')) === "Selling", "and back to Selling");
+  if (process.env.SHOTS) { await J.screenshot({ path: process.env.SHOTS + "/sw-sell-m.png" }); await J.setViewportSize({ width: 1280, height: 900 }); await J.screenshot({ path: process.env.SHOTS + "/sw-sell.png" }); }
+  ok((await A.$(".bk-tabs")) !== null && (await A.$(".modeswitch")) === null, "a buyer without a store doesn't see the switch");
   ok(!(await J.textContent("#main")).includes("Friday") && !(await J.textContent("#main")).includes("Page test drop"), "Jordan doesn't see the owner's stack sales");
   await J.click('[data-act="tab"][data-tab="stacks"]'); await J.waitForSelector("#main .boxstats, #main .empty");
   ok(!(await J.textContent("#main")).includes("@bob") && !(await J.textContent("#main")).includes("ann"), "Jordan doesn't see the owner's stacks or buyers");

@@ -141,3 +141,11 @@ h2{font-family:var(--f-display);font-stretch:112%;font-size:19px;margin:0}
 .upgprice{display:flex;flex-direction:column;align-items:flex-end;flex:none}
 .upgprice small{color:var(--muted);font-family:var(--f-mono);font-size:12px}
 .upg .acts{display:flex;justify-content:flex-end}
+
+/* Buying | Selling switch, for people with a seller login */
+.modeswitch{display:flex;width:max-content;margin:16px 0 0 auto;padding:3px;gap:3px;border:1px solid var(--line);border-radius:999px;background:var(--sunken)}
+.modeswitch a{display:flex;align-items:center;min-height:38px;padding:0 18px;border-radius:999px;font-size:14px;font-weight:600;color:var(--muted);text-decoration:none}
+.modeswitch a:hover{color:var(--ink)}
+.modeswitch a[aria-current]{background:var(--goldgrad,var(--accent));color:var(--accent-ink)}
+.modeswitch + .top{padding-top:14px}
+@media (max-width:640px){.modeswitch{width:100%} .modeswitch a{flex:1;justify-content:center;min-height:44px}}

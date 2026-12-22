@@ -228,17 +228,19 @@
     var bar = document.querySelector(".tabs"), on = bar && bar.querySelector('[aria-pressed="true"]');
     if (on) bar.scrollLeft += on.getBoundingClientRect().left + on.offsetWidth / 2 - bar.getBoundingClientRect().left - bar.clientWidth / 2;
   }
+  // a seller login is a buyer login too: same account, same sign-in
+  function modeSwitch() { return '<nav class="modeswitch" aria-label="Switch between buying and selling"><a href="' + (A.settings.shop_mode === "brick" ? 'brick.html' : './') + '">Buying</a><a href="seller/" aria-current="page">Selling</a></nav>'; }
   function render() {
     var open = A.orders.filter(function (o) { return o.status === "awaiting_payment" || o.status === "paid"; }).length;
     if (!A.owner) {   // a store login: its own stack sales, stacks, buyers and store page
       if (["sales", "stacks", "buyers", "mystore"].indexOf(A.tab) < 0) A.tab = "sales";
-      app.innerHTML = '<div class="wrap"><header class="top"><div><div class="eyebrow">Your store on ' + esc(A.settings.brick_name || A.settings.shop_name) + '</div><h1>' + esc(A.store ? A.store.name : "My store") + '</h1></div>'
+      app.innerHTML = '<div class="wrap">' + modeSwitch() + '<header class="top"><div><div class="eyebrow">Your store on ' + esc(A.settings.brick_name || A.settings.shop_name) + '</div><h1>' + esc(A.store ? A.store.name : "My store") + '</h1></div>'
         + '<div class="tabs">' + [["sales", "Stack sales"], ["stacks", "Stacks"], ["buyers", "Buyers"], ["mystore", "My store"]].map(tabBtn).join("") + '<button data-act="signout">Sign out</button></div></header><div class="adm" id="main"></div></div>';
       centerTab();
       if (A.tab === "mystore") window.BBStores.renderMine(document.getElementById("main")); else window.BBBrickAdmin.render(A.tab, document.getElementById("main"));
       return;
     }
-    app.innerHTML = '<div class="wrap"><header class="top"><div><div class="eyebrow">Seller dashboard</div><h1>' + esc(A.settings.shop_name) + '</h1></div>'
+    app.innerHTML = '<div class="wrap">' + modeSwitch() + '<header class="top"><div><div class="eyebrow">Seller dashboard</div><h1>' + esc(A.settings.shop_name) + '</h1></div>'
       + '<div class="tabs">' + (brickOn() ? [["sales", "Stack sales"], ["stacks", "Stacks"], ["buyers", "Buyers"]].concat(window.BBStores ? [["stores", "Stores"]] : []).map(tabBtn).join("") : '') + (A.settings.shop_mode === "brick" ? '' : '<button data-act="tab" data-tab="orders" aria-pressed="' + (A.tab === "orders") + '">Orders' + (open ? ' (' + open + ')' : '') + '</button><button data-act="tab" data-tab="inventory" aria-pressed="' + (A.tab === "inventory") + '">Inventory</button>') + (A.boxesReady ? '<button data-act="tab" data-tab="boxes" aria-pressed="' + (A.tab === "boxes") + '">Boxes</button>' : '') + '<button data-act="tab" data-tab="settings" aria-pressed="' + (A.tab === "settings") + '">Settings</button><button data-act="signout">Sign out</button></div></header>'
       + '<div class="adm" id="main"></div></div>';
     centerTab();

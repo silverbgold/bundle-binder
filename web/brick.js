@@ -166,7 +166,7 @@
     if (!B.session && !B.browse && !B.publicHandle && !B.storeSlug) { app.innerHTML = authHTML(true); return; }
     var lastCall = B.sales.filter(function (x) { return x.state === "open" && Date.parse(x.closes_at) - now() < 3600000; })[0];
     app.innerHTML = '<div class="topbar" id="topbar">' + totalHTML(true) + '</div>'
-      + '<div class="wrap"><header class="top bk-top"><div><div class="eyebrow">BrickElite stack sales</div><h1>' + esc(s.brick_name || "Brick Room") + '</h1><p class="tagline">Build your Brick, one card at a time. Tap, claim and watch your total.</p></div>'
+      + '<div class="wrap">' + (B.session && B.seller ? '<nav class="modeswitch" aria-label="Switch between buying and selling"><a href="brick.html" aria-current="page">Buying</a><a href="seller/">Selling</a></nav>' : '') + '<header class="top bk-top"><div><div class="eyebrow">BrickElite stack sales</div><h1>' + esc(s.brick_name || "Brick Room") + '</h1><p class="tagline">Build your Brick, one card at a time. Tap, claim and watch your total.</p></div>'
       + '<nav class="tabs bk-tabs" aria-label="Sections">' + TABS.map(function (t) { return '<button data-act="tab" data-tab="' + t[0] + '" aria-pressed="' + (B.tab === t[0]) + '">' + t[1] + (t[0] === "stack" && totals().bumped ? ' <span class="dot"></span>' : '') + '</button>'; }).join("") + '</nav></header>'
       + (lastCall ? '<div class="lastcall">⏰ Last call: <b>' + esc(lastCall.name) + '</b> closes in <b data-countdown="' + esc(lastCall.closes_at) + '">' + fmtLeft(Date.parse(lastCall.closes_at) - now()) + '</b></div>' : '')
       + '<div class="bk-layout"><main id="main" class="bk-main"></main><aside class="bk-side panel" id="side">' + totalHTML(false) + '</aside></div><div id="fbfoot"></div></div>'
@@ -223,7 +223,8 @@
     if (B.session) {
       var p = await sb.rpc("ensure_profile");
       if (p.error) toast(errText(p.error));
-      await loadMine();
+      // sellers get the Buying | Selling switch
+      var ma = (await Promise.all([sb.rpc("my_access"), loadMine()]))[0]; B.seller = !!(ma && !ma.error && ma.data);
       var pv = B.profile && B.profile.prefs || {};
       if (pv.view && !ls("bk-view")) B.view = +pv.view;
       if (pv.quick != null && ls("bk-quick") == null) B.quick = !!pv.quick;
@@ -624,7 +625,7 @@
       var rx = await sb.auth.signInWithOAuth({ provider: "x", options: { redirectTo: location.origin + location.pathname } });
       if (rx.error) toast("X sign-in isn’t switched on yet. Use email for now.", "alert");
     }
-    else if (a === "signout") { await sb.auth.signOut(); B.session = null; B.brick = null; B.profile = null; B.browse = false; ls("bk-browse", null); render(); }
+    else if (a === "signout") { await sb.auth.signOut(); B.session = null; B.brick = null; B.profile = null; B.seller = false; B.browse = false; ls("bk-browse", null); render(); }
     else if (a === "sale") { await openSale(id); }
     else if (a === "store") { openStore(t.getAttribute("data-slug")); }
     else if (a === "stores-all") { openStore(""); }
