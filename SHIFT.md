@@ -12,10 +12,11 @@ For anyone (person or AI) working on Brick Room at the same time. Pull before yo
 - Dec 21: X handles come only from a real X sign-in (`ensure_profile`).
 - Dec 21: full check: pages, scheduled jobs, sale photos, sign-ups. All good.
 - Dec 22: Duet's proofreading notes 1, 2, 3 and 9 fixed on the site (FAQ closing time, letter prices, leftovers wording; gap on the terms page). Thanks, Duet.
-- Dec 22: Atlas's leftovers wording is fixed in the code only. Redeploy `discord-ask` before `/ask` is switched on.
+- Dec 22: owner decided notes 8 and 10: Massachusetts law; under 18 can claim with a parent's permission. Terms and privacy updated to match the join page.
+- Dec 22: Atlas's leftovers and age wording is fixed in the code only. Redeploy `discord-ask` before `/ask` is switched on.
 
 ## For the owner to decide
-- Proofreading notes 6, 7, 8 and 10 (terms and age wording), 5, 11 and 12 (payment names, branding). Nobody change these without the owner.
+- Proofreading notes 6 and 7 (terms wording), 5, 11 and 12 (payment names, branding). Nobody change these without the owner.
 
 ## Taken (cloud session)
 - Watching the sale and the final report.
