@@ -387,17 +387,21 @@
     var sb = X().sb, r = await Promise.all([sb.rpc("admin_buyers"), sb.from("feedback").select("*").order("created_at", { ascending: false }).limit(200), sb.from("imported_stacks").select("*").order("created_at", { ascending: false }).limit(500)]);
     K.buyers = r[0].data || []; K.feedback = r[1].data || []; K.imports = r[2].data || [];
   }
+  function joinHTML() {
+    return '<section class="panel bkp"><h2>Buyer registration link</h2><p class="note">Share this with buyers. It opens the “Create free account” form.</p>'
+      + '<div class="acts1"><input id="bk-join" readonly value="' + esc(new URL("join", document.baseURI).href) + '" style="flex:1;min-width:0" aria-label="Buyer registration link"><button class="btn sm" data-bk="copy-join">Copy link</button></div></section>';
+  }
   function renderBuyers() {
     var m = main(); if (!m || window.BBAdmin.A.tab !== "buyers") return;
     var vips = K.buyers.filter(function (b) { return b.is_vip; }), def = X().A.settings.vip_limit_cents || 20000;
     if (!owner()) {   // a store sees who buys from it; VIP status, limits and blocks are site-wide, so only the owner changes them
-      m.innerHTML = '<section class="panel bkp"><div class="row2"><h2>Your buyers (' + K.buyers.length + ')</h2></div><p class="note">Everyone who has claimed or bought in your store. Gold star VIPs and blocked buyers are set by ' + esc(X().A.settings.brick_name || "the site owner") + ' for the whole site.</p>'
+      m.innerHTML = joinHTML() + '<section class="panel bkp"><div class="row2"><h2>Your buyers (' + K.buyers.length + ')</h2></div><p class="note">Everyone who has claimed or bought in your store. Gold star VIPs and blocked buyers are set by ' + esc(X().A.settings.brick_name || "the site owner") + ' for the whole site.</p>'
         + (K.buyers.length ? '<div class="bktable"><table><thead><tr><th>Spot</th><th>Buyer</th><th>VIP</th><th class="r">Unpaid</th><th class="r">Paid stacks</th></tr></thead><tbody>'
           + K.buyers.map(function (b) { return '<tr><td class="mono">' + esc(b.spot || "—") + '</td><td><b>' + esc(b.handle) + '</b>' + (b.x_handle ? ' <small class="note">@' + esc(b.x_handle) + '</small>' : '') + '<br><small class="note">' + esc(b.email) + '</small></td><td>' + (b.is_vip ? '<span class="chip acc">★ VIP</span>' : '') + (b.blocked ? ' <span class="chip bad">blocked</span>' : '') + '</td><td class="r mono">' + money(b.unpaid_cents) + '</td><td class="r">' + b.paid_stacks + '</td></tr>'; }).join("") + '</tbody></table></div>'
           : '<p class="empty">No buyers yet. They show up here once they claim a card in one of your sales.</p>') + '</section>';
       return;
     }
-    m.innerHTML = '<section class="panel bkp"><div class="row2"><h2>Buyers (' + K.buyers.length + ')</h2><span class="note">' + vips.length + ' gold star VIP' + (vips.length === 1 ? '' : 's') + '</span></div>'
+    m.innerHTML = joinHTML() + '<section class="panel bkp"><div class="row2"><h2>Buyers (' + K.buyers.length + ')</h2><span class="note">' + vips.length + ' gold star VIP' + (vips.length === 1 ? '' : 's') + '</span></div>'
       + (K.buyers.length ? '<div class="bktable"><table><thead><tr><th>Spot</th><th>Buyer</th><th>★ VIP</th><th class="r">Credit limit</th><th class="r">Using</th><th class="r">Unpaid</th><th class="r">Paid stacks</th><th>Blocked</th></tr></thead><tbody>'
         + K.buyers.map(function (b) { return '<tr data-user="' + b.user_id + '"><td class="mono">' + esc(b.spot || "—") + '</td><td><b>' + esc(b.handle) + '</b>' + (b.x_handle ? ' <small class="note">@' + esc(b.x_handle) + '</small>' : '') + '<br><small class="note">' + esc(b.email) + '</small></td>'
           + '<td><input type="checkbox" class="bvip"' + (b.is_vip ? ' checked' : '') + ' aria-label="Gold star VIP"></td><td class="r"><input class="blim" value="' + dollars(b.vip_limit_cents != null ? b.vip_limit_cents : def) + '" style="width:80px"' + (b.is_vip ? '' : ' disabled') + '></td><td class="r mono">' + (b.is_vip ? money(b.exposure_cents) : '—') + '</td><td class="r mono">' + money(b.unpaid_cents) + '</td><td class="r">' + b.paid_stacks + '</td><td><input type="checkbox" class="bblock"' + (b.blocked ? ' checked' : '') + ' aria-label="Blocked"></td></tr>'; }).join("") + '</tbody></table></div>' : '<p class="empty">No buyers yet.</p>')
@@ -448,6 +452,7 @@
     else if (a === "pg-mv") { var pi = +t.getAttribute("data-i"), pj = pi + (+t.getAttribute("data-d")), pgs = K.wiz.pages; if (pj >= 0 && pj < pgs.length) { var px = pgs[pi]; pgs[pi] = pgs[pj]; pgs[pj] = px; } renderWizard(); }
     else if (a === "pg-rm") { var gone = K.wiz.pages.splice(+t.getAttribute("data-i"), 1)[0]; K.wiz.files = K.wiz.files.filter(function (f) { return f !== gone.file; }); renderWizard(); }
     else if (a === "open-sale") { K.saleId = id; K.view = "sale"; K.pick = null; await Promise.all([loadSaleDetail(), K.buyers.length ? null : loadBuyers()]); renderSale(); }
+    else if (a === "copy-join") { var ji = el("bk-join"); try { await navigator.clipboard.writeText(ji.value); toast("Link copied."); } catch (er) { ji.select(); toast("Select the link and copy it."); } }
     else if (a === "pick") { K.pick = id; var cp = el("cardpanel"); renderSale(); }
     else if (a === "unpick") { K.pick = null; renderSale(); }
     else if (a === "publish" || a === "unpublish") { await sb.from("sales").update({ published: a === "publish" }).eq("id", K.saleId); await loadSales(); renderSale(); toast(a === "publish" ? "Published. Claims open at the open time." : "Unpublished: buyers can’t see it."); }

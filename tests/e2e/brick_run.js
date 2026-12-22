@@ -116,6 +116,19 @@ const gotIt = (page) => page.waitForSelector(".gotit .gt", { timeout: 8000 }).th
   await Bp.waitForTimeout(500);
   ok((await q1("select status from claims where card_id = 'c0000000-0000-0000-0000-000000000005'")).status === "cancelled", "Cancel during the countdown undoes the claim");
 
+  // the buyer registration link
+  const Jn = await buyer(browser, base, mock, { path: "/join" });
+  await Jn.waitForSelector("#a-handle");
+  ok(new URL(Jn.url()).pathname === "/brick.html" && (await Jn.textContent("#authform")).includes("Create free account"), "/join opens the buyer “Create free account” form");
+  await Jn.evaluate(() => localStorage.setItem("bk-browse", "1")); await Jn.goto(base + "/register"); await Jn.waitForSelector("#a-handle");
+  ok(true, "/register works too, even for someone who was browsing");
+  await Jn.fill("#a-email", "joiner@example.com"); await Jn.fill("#a-pass", "secret-pass"); await Jn.fill("#a-handle", "joiner"); await Jn.click('#authform button[type="submit"]'); await Jn.waitForSelector(".bk-tabs");
+  ok((await q1("select handle from profiles where email = 'joiner@example.com'")).handle === "joiner", "signing up through the link makes the buyer's account");
+  await Jn.goto(base + "/join"); await Jn.waitForSelector(".bk-tabs");
+  ok((await Jn.locator("#authform").count()) === 0, "a signed-in buyer who opens the link goes to the shop");
+  await Jn.context().close();
+  await pool.query("delete from profiles where email = 'joiner@example.com'");
+
   // X sign-in: an open stack from Brick's X sales is already waiting
   const D = await buyer(browser, base, mock);
   await D.evaluate(() => { localStorage.setItem("mock-x", "DanX"); localStorage.setItem("mock-xlogin", "1"); });
@@ -383,6 +396,7 @@ const gotIt = (page) => page.waitForSelector(".gotit .gt", { timeout: 8000 }).th
 
   // buyers: gold star VIP and limit, import X stacks, feedback inbox
   await S.click('[data-act="tab"][data-tab="buyers"]'); await S.waitForSelector("tr[data-user]");
+  ok((await S.inputValue("#bk-join")) === base + "/join", "the Buyers tab shows the buyer registration link to share");
   await S.check('tr:has-text("bob") .bvip'); await S.waitForTimeout(700);
   await S.fill('tr:has-text("bob") .blim', "150.00"); await S.press('tr:has-text("bob") .blim', "Tab"); await S.waitForTimeout(700);
   const bobP = await q1("select is_vip, vip_limit_cents from profiles where handle = 'bob'");

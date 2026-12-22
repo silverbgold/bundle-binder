@@ -149,6 +149,7 @@ list by stacking spot, CSV export; buyers with gold star VIP toggle and limit, b
 
 Run `supabase/stores.sql` (after `seller_invites.sql`). Then:
 
+- **Buyer registration link.** Share `https://brickroomhq.com/join`: it opens the “Create free account” form. It's also under **Buyers** in the dashboard.
 - **Seller registration link.** Run `supabase/seller_applications.sql` too. Share `https://brickroomhq.com/seller/join`:
   sellers apply with their name, store name and a password, and you approve or decline them under **Stores → Seller applications**.
   Approving makes their store and their store login.

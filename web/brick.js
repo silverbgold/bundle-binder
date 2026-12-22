@@ -707,6 +707,8 @@
   (async function boot() {
     var m = location.hash.match(/#u=([^&]+)/); if (m) B.publicHandle = decodeURIComponent(m[1]);
     var qs = new URLSearchParams(location.search).get("store"); if (qs) { B.storeSlug = qs.toLowerCase(); B.tab = "stores"; }
+    // the buyer registration link (/join): open on "Create free account"; someone already signed in just gets the shop
+    if (/[?&]join(=|&|$)/.test(location.search)) { B.authMode = "up"; B.browse = false; try { history.replaceState(null, "", location.pathname + location.hash); } catch (e) {} }
     await loadSettings();
     loadStores().then(function () { if (B.tab === "stores" || B.tab === "account") renderMain(); });
     await afterSignIn();
