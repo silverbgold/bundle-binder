@@ -309,6 +309,12 @@ const gotIt = (page) => page.waitForSelector(".gotit .gt", { timeout: 8000 }).th
   // the owner sees Jordan's store under Stores
   await S.click('[data-act="tab"][data-tab="stores"]'); await S.waitForSelector("#st-fee");
   await S.screenshot({ path: path.join(__dirname, "shot-owner-stores.png"), fullPage: true });
+  const vp = S.viewportSize(); await S.setViewportSize({ width: 390, height: 844 });
+  await S.click('[data-act="tab"][data-tab="settings"]'); await S.waitForSelector("#logins");
+  const menu = await S.evaluate(() => { const b = document.querySelector(".tabs"), r = b.getBoundingClientRect(), on = b.querySelector('[aria-pressed="true"]').getBoundingClientRect(); return { rows: new Set([...b.children].map((x) => Math.round(x.getBoundingClientRect().top))).size, seen: on.left >= r.left - 1 && on.right <= r.right + 1, bar: r.right <= innerWidth, page: document.documentElement.scrollWidth, scrolls: b.scrollWidth > b.clientWidth }; });
+  ok(menu.rows === 1 && menu.seen && menu.bar && menu.scrolls, "on a phone the dashboard menu is one swipeable row with the current tab in view " + JSON.stringify(menu));
+  await S.screenshot({ path: path.join(__dirname, "shot-phone-menu.png") });
+  await S.click('[data-act="tab"][data-tab="stores"]'); await S.waitForSelector("#st-fee"); await S.setViewportSize(vp);
   ok((await S.textContent("#main")).includes("Jordan's Card Room"), "the owner's Stores tab lists Jordan's store with its fees");
   // the seller registration link: Pat applies, the owner approves, Pat's store opens
   ok((await S.inputValue("#st-join")) === base + "/seller/join", "the Stores tab shows the seller registration link to share");

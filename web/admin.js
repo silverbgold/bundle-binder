@@ -223,18 +223,25 @@
 
   /* ---------- render ---------- */
   function tabBtn(x) { return '<button data-act="tab" data-tab="' + x[0] + '" aria-pressed="' + (A.tab === x[0]) + '">' + x[1] + '</button>'; }
+  // on a phone the menu scrolls sideways: keep the current tab in view
+  function centerTab() {
+    var bar = document.querySelector(".tabs"), on = bar && bar.querySelector('[aria-pressed="true"]');
+    if (on) bar.scrollLeft += on.getBoundingClientRect().left + on.offsetWidth / 2 - bar.getBoundingClientRect().left - bar.clientWidth / 2;
+  }
   function render() {
     var open = A.orders.filter(function (o) { return o.status === "awaiting_payment" || o.status === "paid"; }).length;
     if (!A.owner) {   // a store login: its own stack sales, stacks, buyers and store page
       if (["sales", "stacks", "buyers", "mystore"].indexOf(A.tab) < 0) A.tab = "sales";
       app.innerHTML = '<div class="wrap"><header class="top"><div><div class="eyebrow">Your store on ' + esc(A.settings.brick_name || A.settings.shop_name) + '</div><h1>' + esc(A.store ? A.store.name : "My store") + '</h1></div>'
         + '<div class="tabs">' + [["sales", "Stack sales"], ["stacks", "Stacks"], ["buyers", "Buyers"], ["mystore", "My store"]].map(tabBtn).join("") + '<button data-act="signout">Sign out</button></div></header><div class="adm" id="main"></div></div>';
+      centerTab();
       if (A.tab === "mystore") window.BBStores.renderMine(document.getElementById("main")); else window.BBBrickAdmin.render(A.tab, document.getElementById("main"));
       return;
     }
     app.innerHTML = '<div class="wrap"><header class="top"><div><div class="eyebrow">Seller dashboard</div><h1>' + esc(A.settings.shop_name) + '</h1></div>'
       + '<div class="tabs">' + (brickOn() ? [["sales", "Stack sales"], ["stacks", "Stacks"], ["buyers", "Buyers"]].concat(window.BBStores ? [["stores", "Stores"]] : []).map(tabBtn).join("") : '') + (A.settings.shop_mode === "brick" ? '' : '<button data-act="tab" data-tab="orders" aria-pressed="' + (A.tab === "orders") + '">Orders' + (open ? ' (' + open + ')' : '') + '</button><button data-act="tab" data-tab="inventory" aria-pressed="' + (A.tab === "inventory") + '">Inventory</button>') + (A.boxesReady ? '<button data-act="tab" data-tab="boxes" aria-pressed="' + (A.tab === "boxes") + '">Boxes</button>' : '') + '<button data-act="tab" data-tab="settings" aria-pressed="' + (A.tab === "settings") + '">Settings</button><button data-act="signout">Sign out</button></div></header>'
       + '<div class="adm" id="main"></div></div>';
+    centerTab();
     if (A.tab === "orders") renderOrders(); else if (A.tab === "inventory") renderInventory(); else if (A.tab === "boxes") renderBoxes();
     else if (A.tab === "stores" && window.BBStores) window.BBStores.renderAll(document.getElementById("main"));
     else if (["sales", "stacks", "buyers"].indexOf(A.tab) >= 0 && window.BBBrickAdmin) window.BBBrickAdmin.render(A.tab, document.getElementById("main"));

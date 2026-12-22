@@ -62,6 +62,8 @@
 .brow2 .thumb,.mvrow .thumb{width:34px;aspect-ratio:63/88;border-radius:3px;background:var(--sunken);overflow:hidden;display:block}
 .brow2 .thumb img,.mvrow .thumb img{width:100%;height:100%;object-fit:cover;display:block}
 .bname{min-width:0}.bname b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.bname small{display:block;color:var(--muted);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* phone: the menu is one row you swipe sideways */
+@media (max-width:640px){header.top>*{min-width:0;max-width:100%}.tabs{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch}.tabs::-webkit-scrollbar{display:none}.tabs button{flex:0 0 auto;white-space:nowrap;min-height:44px}}
 @media (max-width:640px){.brow2{grid-template-columns:34px minmax(0,1fr) auto}.brow2 .chip,.brow2 .btn{grid-column:2 / -1;justify-self:start}}
 .bkp{display:flex;flex-direction:column;gap:12px;margin-bottom:16px}
 .bkp h3{margin:8px 0 0;font-family:var(--f-display)} .bkp h4{margin:6px 0 0}
