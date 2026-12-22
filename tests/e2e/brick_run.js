@@ -132,8 +132,16 @@ const gotIt = (page) => page.waitForSelector(".gotit .gt", { timeout: 8000 }).th
 
   // X sign-in: an open stack from Brick's X sales is already waiting
   const D = await buyer(browser, base, mock);
-  await D.evaluate(() => { localStorage.setItem("mock-x", "DanX"); localStorage.setItem("mock-xlogin", "1"); });
-  await D.reload(); await D.waitForSelector('[data-act="x-login"]');
+  const danX = require("crypto").randomUUID(); await pool.query(`insert into auth.identities (user_id, provider, identity_data) values ('${danX}', 'x', '{"user_name": "DanX"}')`);
+  await D.evaluate((id) => { localStorage.setItem("mock-x", "DanX"); localStorage.setItem("mock-x-id", id); localStorage.setItem("mock-xlogin", "1"); }, danX);
+  const dUrl = D.url().replace(/[?#].*$/, "");
+  await D.goto(dUrl + "?error=server_error&error_code=unexpected_failure&error_description=Error+getting+user+email+from+external+provider#error=server_error"); await D.waitForSelector("#x-fail");
+  ok((await D.textContent("#x-fail")).includes("didn’t share an email") && (await D.$("#a-handle")) !== null && !D.url().includes("error"), "when X shares no email, the buyer is told and sees the email sign-up form");
+  await D.goto(dUrl + "?error=access_denied&error_description="); await D.waitForSelector("#x-fail");
+  ok((await D.textContent("#x-fail")).includes("canceled"), "backing out of X says so");
+  await D.goto(dUrl + "#error=access_denied&error_code=otp_expired&error_description=Email+link+is+invalid+or+has+expired"); await D.reload(); await D.waitForSelector("#toast:not([hidden])");
+  ok((await D.textContent("#toast")).includes("email link") && (await D.$("#x-fail")) === null, "an expired email link still says that");
+  await D.goto(dUrl); await D.waitForSelector('[data-act="x-login"]');
   await D.click('[data-act="x-login"]'); await D.waitForSelector(".bk-tabs", { timeout: 10000 });
   await D.click('[data-act="tab"][data-tab="stack"]');
   ok((await D.textContent("#main")).includes("B7") && (await D.textContent("#main")).includes("1983 Topps Nolan Ryan") && (await D.textContent("#side .big")).includes("$5.00"), "Continue with X finds Dan's open X stack: spot B7, $5.00 running total");

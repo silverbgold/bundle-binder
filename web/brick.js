@@ -5,7 +5,9 @@
   var app = document.getElementById("app");
   var LINK = (/[#&?]type=(recovery|signup|email_change|invite|magiclink)/.exec(location.hash + location.search) || [])[1] || "";   // what an emailed link was for
   var RESET = /[?&]reset(=|&|$)/.test(location.search);   // the "Forgot password" tab
-  var LINK_ERR = (/error_description=([^&]+)/.exec(location.hash + location.search) || [])[1];
+  // coming back from X without signing in: "email" = X shared no email address, "cancel" = they backed out (a stale emailed link also says access_denied, with an otp_ code)
+  var BACK = location.hash + location.search, X_FAIL = /external(\+|%20|\s)provider/i.test(BACK) ? "email" : /[#&?]error=access_denied/.test(BACK) && !/error_code=(otp_|email_)/.test(BACK) && !/error_description=[^&]*link/i.test(BACK) ? "cancel" : "";
+  var LINK_ERR = X_FAIL ? "" : (/error_description=([^&]+)/.exec(location.hash + location.search) || [])[1];
   var sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseAnonKey);
   sb.auth.onAuthStateChange(function (ev) { if (ev === "PASSWORD_RECOVERY") { LINK = "recovery"; if (window.__bkReady) render(); } });
   var LETTERS = ["A", "B", "C", "D"];
@@ -192,6 +194,7 @@
     var h = '<section class="panel auth' + (full ? ' authfull' : '') + '">' + (full ? '<div class="eyebrow">Welcome to the Brick Squad</div><h1 class="authh">' + esc((B.settings && B.settings.brick_name) || "Brick Room") + '</h1><p class="tagline">BrickElite stack sales, right here. No typing claims, no waiting for a like. Just tap, claim and watch your total.</p>' : '<h2>Sign in to claim</h2>')
       + (cfg.xLogin ? '<button class="btn xbtn big" data-act="x-login"><span class="xlogo">𝕏</span> Continue with X</button>'
       + '<div class="or"><span>No X? No problem.</span></div>' : '')
+      + (X_FAIL ? '<p class="warn" id="x-fail" role="alert">' + (X_FAIL === "email" ? 'X didn’t share an email address for your account, so we couldn’t sign you in. Create a free account with your email below instead. It works just the same.' : 'X sign-in was canceled. Try again, or use your email below.') + '</p>' : '')
       + '<form id="authform" class="fields1"><label class="field">Email<input id="a-email" type="email" autocomplete="email" required></label><label class="field">Password<input id="a-pass" type="password" autocomplete="' + (B.authMode === "up" ? 'new-password' : 'current-password') + '" minlength="6" required></label>'
       + (B.authMode === "up" ? '<label class="field">Name or handle<input id="a-handle" maxlength="40" placeholder="What other buyers see"></label>' : '')
       + '<button class="btn primary big" type="submit">' + (B.authMode === "up" ? 'Create free account' : 'Sign in') + '</button>'
@@ -741,6 +744,7 @@
     var qs = new URLSearchParams(location.search).get("store"); if (qs) { B.storeSlug = qs.toLowerCase(); B.tab = "stores"; }
     // the buyer registration link (/join): open on "Create free account"; someone already signed in just gets the shop
     if (/[?&]join(=|&|$)/.test(location.search)) { B.authMode = "up"; B.browse = false; try { history.replaceState(null, "", location.pathname + location.hash); } catch (e) {} }
+    if (X_FAIL) { B.browse = false; if (X_FAIL === "email") B.authMode = "up"; try { history.replaceState(null, "", location.pathname); } catch (e) {} }
     await loadSettings();
     loadStores().then(function () { if (B.tab === "stores" || B.tab === "account") renderMain(); });
     await afterSignIn();

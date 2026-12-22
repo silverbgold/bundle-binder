@@ -210,8 +210,9 @@ begin
   if me is null then raise exception 'not_signed_in'; end if;
   if coalesce((cl->>'is_anonymous')::boolean, false) then raise exception 'account_required'; end if;
   md := coalesce(cl->'user_metadata', '{}'::jsonb);
-  xh := lower(regexp_replace(coalesce(md->>'user_name', md->>'preferred_username', ''), '^@', ''));
-  if coalesce(cl->'app_metadata'->>'provider', '') not in ('twitter', 'x') and coalesce(md->>'user_name', '') = '' then xh := ''; end if;
+  -- the X handle comes from the sign-in record X gave us, never from user_metadata, which people can edit themselves
+  xh := coalesce((select lower(regexp_replace(coalesce(i.identity_data->>'user_name', i.identity_data->>'preferred_username', ''), '^@', ''))
+                    from auth.identities i where i.user_id = me and i.provider in ('twitter', 'x') order by i.created_at desc limit 1), '');
   select * into p from profiles where user_id = me;
   if not found then
     insert into profiles (user_id, handle, email, x_handle, invoice_email)

@@ -10,5 +10,6 @@ create or replace function auth.uid() returns uuid language sql stable as
 create or replace function auth.role() returns text language sql stable as
   $$ select coalesce(nullif(current_setting('request.jwt.claim.role', true), ''), 'anon') $$;
 create table if not exists auth.users (id uuid primary key, email text);
+create table if not exists auth.identities (user_id uuid, provider text, identity_data jsonb not null default '{}', created_at timestamptz default now());
 grant usage on schema auth to anon, authenticated, service_role;
 grant usage on schema public to anon, authenticated, service_role;

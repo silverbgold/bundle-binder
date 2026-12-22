@@ -165,6 +165,10 @@ select pg_temp.check((select status from sale_cards where id = pg_temp.cid(11)) 
 
 -- 13. imported X stack: matched by X handle, keeps its spot, no deposit
 insert into imported_stacks (x_handle, spot, cards, total_cents) values ('danx', 'B7', '[{"label": "1983 Topps Nolan Ryan", "cents": 500}]', 500);
+select pg_temp.as_user('eeeeeeee-0000-0000-0000-0000000000e1', '{"app_metadata": {"provider": "email"}, "user_metadata": {"user_name": "DanX"}}');
+select ensure_profile();
+select pg_temp.check((select x_handle from profiles where user_id = 'eeeeeeee-0000-0000-0000-0000000000e1') = '' and (select linked_user from imported_stacks where x_handle = 'danx') is null, 'an email account that calls itself DanX does not get Dan''s stack');
+insert into auth.identities (user_id, provider, identity_data) values ('dddddddd-0000-0000-0000-00000000000d', 'x', '{"user_name": "DanX"}');
 select pg_temp.as_user('dddddddd-0000-0000-0000-00000000000d', '{"app_metadata": {"provider": "twitter"}, "user_metadata": {"user_name": "DanX"}}');
 select ensure_profile();
 select pg_temp.check((select x_handle from profiles where user_id = 'dddddddd-0000-0000-0000-00000000000d') = 'danx'
