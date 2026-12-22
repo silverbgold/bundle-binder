@@ -193,6 +193,15 @@ language sql stable security definer set search_path = public as $$
    order by s.opens_at desc
 $$;
 
+-- the first three cards of each sale, for its preview (nothing before the sale opens)
+create or replace function sale_covers() returns table (sale_id uuid, fronts text[])
+language sql stable security definer set search_path = public as $$
+  select s.id, (select array_agg(x.front_path order by x.num) from (select c.front_path, c.num from sale_cards c where c.sale_id = s.id and c.front_path <> '' order by c.num limit 3) x)
+    from sales s where now() >= s.opens_at and (s.published or can_store(s.seller_id))
+$$;
+revoke all on function sale_covers() from public;
+grant execute on function sale_covers() to anon, authenticated;
+
 create or replace function brick_board(p_sale uuid) returns table (
   card_id uuid, board_id uuid, board_num int, spot int, num int, front text, back text, title text,
   lead_letter text, lead_handle text, lead_mine boolean, being_claimed boolean, locks_at timestamptz,

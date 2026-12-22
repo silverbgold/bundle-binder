@@ -82,7 +82,8 @@
   function storeBySlug(slug) { return (B.stores || []).find(function (x) { return x.slug === slug; }) || null; }
   async function loadSales() {
     sb.rpc("close_due_sales").then(function () {}, function () {});
-    var r = await sb.rpc("brick_sales");
+    var both = await Promise.all([sb.rpc("brick_sales"), sb.rpc("sale_covers")]), r = both[0];
+    B.covers = {}; ((both[1] && both[1].data) || []).forEach(function (x) { B.covers[x.sale_id] = x.fronts || []; });
     B.sales = r.data || [];
     if (B.sales[0] && B.sales[0].server_now) B.offset = Date.parse(B.sales[0].server_now) - Date.now();
   }
@@ -144,13 +145,14 @@
       + '<span class="meter"><i style="width:' + pct + '%"></i></span><span class="tb-ship">' + (left ? money(left) + ' to free ship' : 'Free shipping ✓') + '</span></div>';
     return '<div class="side-in"><div class="row2"><div class="eyebrow">Your Brick' + (B.profile && B.profile.spot ? ' · spot ' + esc(B.profile.spot) : '') + '</div>' + (B.profile && B.profile.is_vip ? '<span class="vip">★ VIP</span>' : '') + '</div>'
       + '<div class="big price">' + money(t.total) + '</div>'
-      + '<div class="meter"><i style="width:' + pct + '%"></i></div><p class="note">' + (left ? '<b>' + money(left) + '</b> away from free shipping (' + money(fs) + ')' : '<b>Free shipping unlocked.</b>') + '</p>'
+      + '<div class="shipgoal"><p class="note">' + (left ? '<b>' + money(left) + '</b> away from free shipping' : '<b>Free shipping unlocked.</b>') + '</p>'
+      + '<div class="meter thin" role="progressbar" aria-label="Progress to free shipping" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + pct + '"><i style="width:' + pct + '%"></i></div><p class="goalends"><span>' + money(t.total) + '</span><span>' + money(fs) + '</span></p></div>'
       + '<ul class="kv"><li><span>Leading on</span><b>' + t.count + ' card' + (t.count === 1 ? '' : 's') + ' · ' + money(t.leading) + '</b></li>'
       + (t.cCards ? '<li><span>C cleanup (pending)</span><b>up to ' + money(t.cPending) + '</b></li>' : '')
       + (t.won ? '<li><span>Already in your Brick</span><b>' + money(t.won) + '</b></li>' : '')
       + (t.bumped ? '<li class="bad"><span>Bumped</span><b>' + t.bumped + '</b></li>' : '')
       + (vip ? '<li><span>VIP credit</span><b>' + money(B.brick.exposure_cents) + ' / ' + money(vip) + '</b></li>' : '') + '</ul>'
-      + '<button class="btn sm" data-act="tab" data-tab="stack">Open My Stack</button></div>';
+      + '<button class="btn goldline" data-act="tab" data-tab="stack">Open My Stack</button></div>';
   }
 
   /* ---------- page ---------- */
@@ -165,13 +167,14 @@
       + '<div class="wrap"><header class="top bk-top"><div><div class="eyebrow">BrickElite stack sales</div><h1>' + esc(s.brick_name || "Brick Room") + '</h1><p class="tagline">Build your Brick, one card at a time. Tap, claim and watch your total.</p></div>'
       + '<nav class="tabs bk-tabs" aria-label="Sections">' + TABS.map(function (t) { return '<button data-act="tab" data-tab="' + t[0] + '" aria-pressed="' + (B.tab === t[0]) + '">' + t[1] + (t[0] === "stack" && totals().bumped ? ' <span class="dot"></span>' : '') + '</button>'; }).join("") + '</nav></header>'
       + (lastCall ? '<div class="lastcall">⏰ Last call: <b>' + esc(lastCall.name) + '</b> closes in <b data-countdown="' + esc(lastCall.closes_at) + '">' + fmtLeft(Date.parse(lastCall.closes_at) - now()) + '</b></div>' : '')
-      + '<div class="bk-layout"><main id="main" class="bk-main"></main><aside class="bk-side panel" id="side">' + totalHTML(false) + '</aside></div></div>'
+      + '<div class="bk-layout"><main id="main" class="bk-main"></main><aside class="bk-side panel" id="side">' + totalHTML(false) + '</aside></div><div id="fbfoot"></div></div>'
       + '<div id="overlay"></div>';
     renderMain();
   }
   function renderSide() { var el = document.getElementById("side"); if (el) el.innerHTML = totalHTML(false); var tb = document.getElementById("topbar"); if (tb) tb.innerHTML = totalHTML(true); }
   function renderMain() {
     var el = document.getElementById("main"); if (!el) return;
+    fbFoot();
     if (B.publicHandle) { el.innerHTML = '<p class="note">Loading…</p>'; showPublic(el); return; }
     if (B.tab === "upcoming") el.innerHTML = upcomingHTML();
     else if (B.tab === "open") el.innerHTML = B.sale ? saleHTML() : openHTML();
@@ -226,6 +229,10 @@
 
   /* ---------- upcoming ---------- */
   function priceLine(s) { return s.format === "full" ? cents(s.price_full_cents) + ' a card' : 'A ' + cents(s.price_a_cents) + ' · B ' + cents(s.price_b_cents) + ' · C ' + cents(s.price_c_cents) + ' · D ' + cents(s.price_d_cents); }
+  function pricePills(s) {
+    return '<span class="pills">' + (s.format === "full" ? '<span class="pill"><b>' + cents(s.price_full_cents) + '</b> a card</span>'
+      : ["a", "b", "c", "d"].map(function (l) { return '<span class="pill">' + l.toUpperCase() + ' <b>' + cents(s["price_" + l + "_cents"]) + '</b></span>'; }).join("")) + '</span>';
+  }
   function upcomingHTML() {
     var list = B.sales.filter(function (s) { return s.state === "upcoming"; }).sort(function (a, b) { return Date.parse(a.opens_at) - Date.parse(b.opens_at); });
     return '<h2 class="sec">Upcoming Releases</h2>' + (list.length ? '<div class="salegrid">' + list.map(upCard).join("") + '</div>' : '<p class="empty">Nothing scheduled right now. Check back soon.</p>');
@@ -238,7 +245,7 @@
       return '<article class="salecard up"><div class="sc-top"><span class="chip acc">Drops ' + esc(etTime(s.opens_at)) + '</span>' + (s.event_tag ? '<span class="chip">' + esc(s.event_tag) + '</span>' : '') + '</div><h3>' + esc(s.name) + '</h3>'
         + byStore(s)
         + '<div class="cd"><span class="eyebrow">Opens in</span><b data-countdown="' + esc(s.opens_at) + '">' + fmtLeft(Date.parse(s.opens_at) - now()) + '</b></div>'
-        + '<ul class="kv"><li><span>Cards</span><b>' + s.cards_posted + ' on ' + s.boards + ' board' + (s.boards === 1 ? '' : 's') + '</b></li><li><span>Prices</span><b>' + priceLine(s) + '</b></li><li><span>Closes</span><b>' + esc(etTime(s.closes_at)) + '</b></li></ul>'
+        + '<ul class="kv"><li><span>Cards</span><b>' + s.cards_posted + ' on ' + s.boards + ' board' + (s.boards === 1 ? '' : 's') + '</b></li><li><span>Prices</span>' + pricePills(s) + '</li><li><span>Closes</span><b>' + esc(etTime(s.closes_at)) + '</b></li></ul>'
         + '<p class="note">All cards are released at once when it opens.</p></article>';
   }
 
@@ -247,17 +254,28 @@
     var list = B.sales.filter(function (s) { return s.state === "open"; });
     var closed = B.sales.filter(function (s) { return s.state === "closed"; }).slice(0, 6);
     return '<div class="row2"><h2 class="sec">Open Stacks</h2><button class="btn sm" data-act="tab" data-tab="archive">Search leftovers</button></div>'
-      + (list.length ? '<div class="salegrid">' + list.map(saleCard).join("") + '</div>' : '<p class="empty">No sales are open right now. See Upcoming for the next drop.</p>')
+      + (list.length ? '<div class="salegrid">' + list.map(saleCard).join("") + '</div>' : noneOpenHTML())
       + (closed.length ? '<h3 class="sub">Recently closed</h3><div class="salegrid">' + closed.map(saleCard).join("") + '</div>' : '');
+  }
+  function noneOpenHTML() {
+    var next = B.sales.filter(function (s) { return s.state === "upcoming"; }).sort(function (a, b) { return Date.parse(a.opens_at) - Date.parse(b.opens_at); })[0];
+    return '<section class="nodrop"><svg class="nd-art" viewBox="0 0 120 96" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2"><rect x="38" y="14" width="44" height="62" rx="5" transform="rotate(-16 60 82)"/><rect x="38" y="14" width="44" height="62" rx="5" transform="rotate(16 60 82)"/><rect x="38" y="10" width="44" height="62" rx="5" fill="#12141c"/><path d="M60 28l9 13-9 13-9-13z"/></g></svg>'
+      + (next ? '<div class="eyebrow">Next drop</div><h3>' + esc(next.name) + '</h3><b class="nd-clock" data-countdown="' + esc(next.opens_at) + '">' + fmtLeft(Date.parse(next.opens_at) - now()) + '</b><p class="note">Opens ' + esc(etTime(next.opens_at)) + ' · ' + next.cards_posted + ' cards</p>'
+        + '<button class="btn primary big" data-act="tab" data-tab="upcoming">See upcoming drops</button>'
+        : '<h3>No stacks open right now</h3><p class="note">The next drop hasn’t been scheduled yet. Leftovers from past sales are still up for grabs.</p><button class="btn primary big" data-act="tab" data-tab="archive">Search leftovers</button>') + '</section>';
+  }
+  function coverHTML(s) {
+    var f = (B.covers && B.covers[s.id]) || []; if (!f.length && s.cover) f = [s.cover];
+    return f.length ? '<span class="sc-art">' + f.map(function (p) { return '<span class="sc-card">' + pic(p, "", "cover") + '</span>'; }).join("") + '</span>' : '';
   }
   function saleCard(s) {
     var closing = Date.parse(s.closes_at) - now();
-    return '<button class="salecard" data-act="sale" data-id="' + s.id + '">' + (s.cover ? '<span class="sc-art"><img src="' + esc(imgUrl(s.cover)) + '" alt="" loading="lazy"></span>' : '')
+    return '<button class="salecard" data-act="sale" data-id="' + s.id + '">' + coverHTML(s)
       + '<span class="sc-body"><span class="sc-top">' + (s.state === "open" ? '<span class="chip ok">Live</span>' : '<span class="chip">Closed</span>') + (s.event_tag ? '<span class="chip">' + esc(s.event_tag) + '</span>' : '') + '</span><h3>' + esc(s.name) + '</h3>'
       + (s.state === "open" ? '<span class="cd"><span class="eyebrow">Closes in</span><b data-countdown="' + esc(s.closes_at) + '">' + fmtLeft(closing) + '</b></span>' : '')
       + '<span class="stats"><span><b>' + s.cards_posted + '</b> posted</span><span><b>' + s.cards_sold + '</b> claimed</span><span><b>' + s.cards_left + '</b> left</span></span>'
       + (storeOf(s.seller_id) && (B.stores || []).length > 1 && B.tab !== "stores" ? '<span class="note">by <b>' + esc(storeOf(s.seller_id).name) + '</b></span>' : '')
-      + '<span class="note">' + priceLine(s) + ' · created ' + new Date(s.created_at).toLocaleDateString() + '</span></span></button>';
+      + pricePills(s) + '<span class="note">Created ' + new Date(s.created_at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) + '</span></span></button>';
   }
   function cols(n) { return n <= 1 ? 1 : n <= 4 ? 2 : n <= 9 ? 3 : n <= 16 ? 4 : n <= 25 ? 5 : 6; }
   function viewOptions(per) { return [4, 6, 9, 16].filter(function (v) { return v < per; }).concat([per]).filter(function (v, i, a) { return a.indexOf(v) === i; }); }
@@ -561,8 +579,19 @@
     ];
     return '<h2 class="sec">How it works</h2><div class="faq">' + q.map(function (x) { return '<details class="panel"><summary>' + esc(x[0]) + '</summary><p>' + esc(x[1]) + '</p></details>'; }).join("") + (s.brick_faq ? '<div class="panel"><p>' + esc(s.brick_faq).replace(/\n/g, "<br>") + '</p></div>' : '') + '</div>';
   }
+  var FB_TOPICS = ["Idea for the site", "Something’s broken", "Payments", "Shipping", "Cards and sales", "Something else"];
+  function fbFields(id, rows) {
+    return '<label class="field">What’s it about?<select id="' + id + '-topic">' + FB_TOPICS.map(function (t) { return '<option' + (t === B.fbTopic ? ' selected' : '') + '>' + t + '</option>'; }).join("") + '</select></label>'
+      + '<label class="field" style="margin-top:10px">Your message<textarea id="' + id + '" rows="' + rows + '" maxlength="4000" style="width:100%" placeholder="One request per message works best">' + esc(B.fbDraft || "") + '</textarea></label><div class="acts"><span></span><button class="btn primary" data-act="feedback" data-fb="' + id + '">Send</button></div>';
+  }
+  // the second feedback box, at the end of every page (the Feedback tab has its own)
+  function fbFoot() {
+    var el = document.getElementById("fbfoot"); if (!el) return;
+    if (B.tab === "feedback" && !B.publicHandle) { el.innerHTML = ""; return; }
+    if (!document.getElementById("fb2")) el.innerHTML = '<section class="panel" style="margin-top:28px"><h2 class="sec" style="margin-top:0">What should we improve?</h2><p class="note">Tell us what’s missing or not working. The most requested changes go to the top of our list.</p>' + fbFields("fb2", 3) + '</section>';
+  }
   function feedbackHTML() {
-    return '<h2 class="sec">Feedback</h2><section class="panel"><p class="note">Suggestions, problems, or need more time to pay? This goes straight to Brick.</p><textarea id="fb" rows="5" style="width:100%" placeholder="Your message"></textarea><div class="acts"><span></span><button class="btn primary" data-act="feedback">Send</button></div></section>';
+    return '<h2 class="sec">Feedback</h2><section class="panel"><p class="note">Suggestions, problems, or need more time to pay? This goes straight to Brick.</p>' + fbFields("fb", 5) + '</section>';
   }
   async function showPublic(el) {
     var r = await sb.rpc("public_brick", { p_handle: B.publicHandle }), d = r.data;
@@ -624,9 +653,11 @@
     }
     else if (a === "notify") { try { Notification.requestPermission().then(function () { renderMain(); }); } catch (er) { toast("This browser doesn’t support alerts."); } }
     else if (a === "feedback") {
-      var msg = (document.getElementById("fb") || {}).value || "";
-      if (!B.session) { toast("Sign in to send feedback, so Brick can reply."); return; }
-      var rf = await sb.rpc("send_feedback", { p_message: msg }); if (rf.error) toast(errText(rf.error)); else { toast("Sent to Brick. Thank you!"); document.getElementById("fb").value = ""; }
+      var fid = t.getAttribute("data-fb"), msg = ((document.getElementById(fid) || {}).value || "").trim(), topic = (document.getElementById(fid + "-topic") || {}).value || "";
+      if (!msg) { toast("Type your message first."); return; }
+      if (!B.session) { toast("Sign in to send feedback, so Brick can reply. Your message is kept."); return; }
+      t.disabled = true; var rf = await sb.rpc("submit_feedback", { p_message: msg, p_topic: topic }); t.disabled = false;
+      if (rf.error) toast(errText(rf.error)); else { toast("Sent to Brick. Thank you!"); B.fbDraft = ""; var fe = document.getElementById(fid); if (fe) fe.value = ""; }
     }
     else if (a === "leave-public") { B.publicHandle = ""; history.replaceState(null, "", location.pathname); render(); }
   });
@@ -636,6 +667,7 @@
     if (t.id === "quick") { B.quick = t.checked; ls("bk-quick", t.checked ? "1" : "0"); renderZoom(); if (B.session) sb.rpc("update_profile", { p: { prefs: { quick: B.quick } } }); }
     if (t.id === "pubstack") { var r = await sb.rpc("update_profile", { p: { public_stack: t.checked } }); if (!r.error) { B.profile = r.data; B.brick.profile = r.data; } renderMain(); }
   });
+  document.addEventListener("input", function (e) { if (e.target.id === "fb" || e.target.id === "fb2") B.fbDraft = e.target.value; else if (e.target.id === "fb-topic" || e.target.id === "fb2-topic") B.fbTopic = e.target.value; });
   document.addEventListener("input", function (e) { if (e.target.id === "aq") { B.archiveQ = e.target.value; clearTimeout(aTimer); aTimer = setTimeout(runArchive, 300); } });
   document.addEventListener("submit", async function (e) {
     if (e.target.id === "resetform") {

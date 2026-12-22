@@ -1,14 +1,17 @@
 /* Brick Builder — the claim game (loaded after styles.css and shop-theme.css) */
 body.brick{padding-top:0}
 body.noscroll{overflow:hidden}
-.bk-top{margin-bottom:18px}
-.bk-tabs{flex-wrap:wrap}
+.bk-top{flex-direction:column;align-items:stretch;gap:14px;padding-block:18px 14px;margin-bottom:18px}
+.bk-top h1{font-size:clamp(28px,3.6vw,40px);margin:2px 0 4px}
+.bk-top .tagline{font-size:14.5px}
+/* the menu spans the page: left edge of the content to right edge of the sidebar */
+.bk-tabs{flex-wrap:nowrap;width:100%} .bk-tabs button{flex:1 1 auto;white-space:nowrap;text-align:center}
 .bk-tabs .dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--bad);margin-left:4px;vertical-align:middle}
 .sec{font-size:22px;margin:4px 0 14px}
 .sub{font-family:var(--f-display);font-size:16px;margin:22px 0 10px}
 .sub.bad,.bad{color:var(--bad)}
 .okc{color:var(--ok)} .badc{color:var(--bad)}
-.bk-layout{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:24px;align-items:start;padding-bottom:60px}
+.bk-layout{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:24px;align-items:start;padding-bottom:24px}
 .bk-side{position:sticky;top:16px}
 .side-in{display:flex;flex-direction:column;gap:10px}
 .side-in .big,.stackhead .big{font-family:var(--f-mono);font-weight:700;font-size:34px;line-height:1.1;background:var(--goldgrad);-webkit-background-clip:text;background-clip:text;color:transparent}
@@ -23,16 +26,34 @@ body.noscroll{overflow:hidden}
 .salegrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:14px}
 .salecard{display:flex;flex-direction:column;gap:0;text-align:left;padding:0;border:1px solid var(--line);border-radius:14px;background:var(--case);color:var(--ink);cursor:pointer;overflow:hidden;font:inherit;transition:transform .2s,border-color .2s,box-shadow .2s}
 .salecard.up{padding:16px;gap:8px;cursor:default}
-button.salecard:hover{transform:translateY(-3px);border-color:rgb(227 185 91 / .6);box-shadow:var(--glow)}
-.sc-art{display:block;height:120px;overflow:hidden;background:#0a0b10;mask-image:linear-gradient(180deg,#000 55%,transparent)}
-.sc-art img{width:100%;height:100%;object-fit:cover;object-position:top;opacity:.8}
+button.salecard:hover,.storecard:hover,.bthumb:hover{transform:translateY(-3px);border-color:rgb(227 185 91 / .6);box-shadow:var(--glow)}
+.sc-art{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;padding:14px 16px 12px;background:radial-gradient(120% 90% at 50% 0%,rgb(227 185 91 / .10),transparent 70%),#0a0b10;border-bottom:1px solid rgb(255 255 255 / .06)}
+.sc-card{display:block;aspect-ratio:63/88;border-radius:6px;overflow:hidden;background:#12141c;box-shadow:0 0 0 1px rgb(255 255 255 / .12),0 10px 18px -10px #000}
+.sc-card img{display:block;width:100%;height:100%;object-fit:cover}
+.pills{display:flex;flex-wrap:wrap;gap:5px}
+.pill{font:500 12px/1 var(--f-mono);padding:5px 8px;border-radius:999px;border:1px solid rgb(227 185 91 / .28);background:rgb(227 185 91 / .07);color:var(--muted);white-space:nowrap} .pill b{color:var(--gold-hi)}
+.kv li .pills{justify-content:flex-end} .kv li .pill{color:var(--muted);padding:4px 7px;font-size:11px}
+/* nothing open: the next drop, counting down */
+.nodrop{position:relative;display:flex;flex-direction:column;align-items:center;gap:8px;padding:28px 20px 30px;text-align:center;border:1px solid rgb(227 185 91 / .28);border-radius:16px;background:radial-gradient(70% 90% at 50% 0%,rgb(227 185 91 / .12),transparent 70%),var(--case)}
+.nodrop h3{margin:0;font-family:var(--f-display);font-stretch:110%;font-size:22px} .nodrop .btn{margin-top:10px}
+.nd-art{width:96px;height:77px;color:var(--gold);opacity:.75}
+.nd-clock{font:700 clamp(34px,6vw,48px)/1.1 var(--f-mono);font-variant-numeric:tabular-nums;color:var(--gold-hi)}
+/* progress to free shipping */
+.shipgoal{display:flex;flex-direction:column;gap:7px} .shipgoal .note b{color:var(--ink);font-family:var(--f-mono)}
+.meter.thin{height:5px;background:rgb(227 185 91 / .18);box-shadow:none} .meter.thin i{background:linear-gradient(90deg,var(--gold-lo),var(--gold-hi));animation:none;border-radius:999px}
+.goalends{display:flex;justify-content:space-between;margin:0;font:500 11px/1 var(--f-mono);color:var(--muted)}
+.btn.goldline{background:rgb(227 185 91 / .05);border-color:rgb(227 185 91 / .45);color:var(--gold-hi)} .btn.goldline:hover{background:rgb(227 185 91 / .12);border-color:var(--gold)}
+/* feedback boxes */
+#fbfoot .note{margin-bottom:12px} #fbfoot .acts,.bk-main .acts{margin-top:12px} #fbfoot .field select,.bk-main #fb-topic{max-width:320px}
+/* cards stand off the black page: a faint edge and a lit top */
+.salecard,.storecard,.bthumb,.atile,.bk-layout .panel,#fbfoot .panel{border-color:rgb(255 255 255 / .11);box-shadow:inset 0 1px 0 rgb(255 255 255 / .06),0 14px 34px -26px #000}
 .sc-body{display:flex;flex-direction:column;gap:6px;padding:14px 16px 16px}
 .sc-top{display:flex;gap:6px;flex-wrap:wrap}
 .salecard h3{margin:0;font-family:var(--f-display);font-stretch:110%;font-size:19px}
 .cd{display:flex;align-items:baseline;gap:8px}
 .cd b{font-family:var(--f-mono);font-size:20px;color:var(--gold-hi)}
 .cd.inline b{font-size:15px}
-.stats{display:flex;gap:14px;font-size:13px;color:var(--muted)} .stats b{color:var(--ink);font-family:var(--f-mono)}
+.stats{display:flex;flex-wrap:wrap;gap:4px 14px;font-family:var(--f-mono);font-size:12.5px;font-variant-numeric:tabular-nums;color:var(--muted)} .stats b{color:var(--ink)}
 .salehead{margin:10px 0 16px} .salehead h2{font-size:26px}
 
 /* board thumbnails */
@@ -186,12 +207,12 @@ button.salecard:hover{transform:translateY(-3px);border-color:rgb(227 185 91 / .
 @media (max-width:900px){ .bk-layout{grid-template-columns:minmax(0,1fr)} .bk-side{display:none}
   .topbar{display:block;position:sticky;top:0;z-index:40;background:rgb(10 11 16 / .94);backdrop-filter:blur(10px);border-bottom:1px solid rgb(227 185 91 / .3);padding:8px 16px calc(8px)}
   .tb-in{display:flex;align-items:center;gap:10px;font-size:13px}
-  .tb-in .meter{flex:1;height:6px}
+  .tb-in .meter{flex:1;height:5px;background:rgb(227 185 91 / .18);box-shadow:none} .tb-in .meter i{background:linear-gradient(90deg,var(--gold-lo),var(--gold-hi));animation:none}
   .tb-total .price{font-size:17px;color:var(--gold-hi)}
   .tb-ship{color:var(--muted);white-space:nowrap}
 }
 @media (max-width:720px){
-  .bk-tabs{width:100%;display:grid;grid-template-columns:repeat(3,1fr)} .bk-tabs button{padding:8px 6px;font-size:13px}
+  .bk-tabs{display:grid;grid-template-columns:repeat(12,1fr);border-radius:20px} .bk-tabs button{grid-column:span 3;padding:9px 2px;font-size:12.5px} .bk-tabs button:nth-child(n+5){grid-column:span 4}
   .zstage{grid-template-columns:minmax(0,1fr)} .znav{display:none}
   .zgrid{width:100%}
   .crow{grid-template-columns:40px minmax(0,1fr) auto;row-gap:6px} .crow .chip{grid-column:2} .crow .btn{grid-column:3}

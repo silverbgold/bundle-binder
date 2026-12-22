@@ -19,6 +19,7 @@ function setupDb() {
   psql(["-d", DB, "-f", path.join(H.ROOT, "supabase/seller_invites.sql")]);
   psql(["-d", DB, "-f", path.join(H.ROOT, "supabase/stores.sql")]);
   psql(["-d", DB, "-f", path.join(H.ROOT, "supabase/seller_applications.sql")]);
+  psql(["-d", DB, "-f", path.join(H.ROOT, "supabase/weekly_summary.sql")]);
   psql(["-d", DB], `
     grant usage on all sequences in schema public to anon, authenticated;
     insert into admins values ('${ADMIN}');
@@ -141,6 +142,20 @@ const gotIt = (page) => page.waitForSelector(".gotit .gt", { timeout: 8000 }).th
   // feedback goes to Brick
   await D.click('[data-act="tab"][data-tab="feedback"]'); await D.fill("#fb", "Love the new site!"); await D.click('[data-act="feedback"]'); await D.waitForTimeout(500);
   ok((await q1("select handle, message from feedback")).message === "Love the new site!", "Feedback reaches Brick");
+  ok((await D.locator("#fb2").count()) === 0, "the Feedback tab shows one box, not two");
+  for (const tb of ["upcoming", "open", "stores", "stack", "faq", "account"]) { await D.click('.bk-tabs [data-tab="' + tb + '"]'); if ((await D.locator("#fb2").count()) !== 1) ok(false, "feedback box at the end of " + tb); }
+  await D.selectOption("#fb2-topic", "Payments"); await D.fill("#fb2", "Please add PayPal"); await D.click('.bk-tabs [data-tab="faq"]');
+  ok((await D.inputValue("#fb2")) === "Please add PayPal", "the box at the end of the page keeps what you typed when you switch tabs");
+  await D.click('[data-act="feedback"]'); await D.waitForFunction(() => document.getElementById("fb2").value === "");
+  ok((await q1("select topic from feedback where message = 'Please add PayPal'")).topic === "Payments", "the feedback box at the end of every page sends too, with its topic");
+  // nothing open: the next drop counts down with a button to Upcoming; closed sales show whole cards and price pills
+  await D.click('.bk-tabs [data-tab="open"]');
+  ok((await D.locator(".salecard .sc-card").count()) >= 1 && (await D.locator(".salecard .pill").count()) >= 4, "sale cards show whole cards and price pills");
+  ok(await D.evaluate(() => { const n = document.querySelector(".bk-tabs").getBoundingClientRect(), l = document.querySelector(".bk-layout").getBoundingClientRect(); return Math.abs(n.left - l.left) < 2 && Math.abs(n.right - l.right) < 2; }), "the menu lines up with the content and the sidebar");
+  await D.screenshot({ path: path.join(__dirname, "shot-open-stacks.png"), fullPage: true });
+  await D.setViewportSize({ width: 390, height: 844 }); await D.locator("#fbfoot").scrollIntoViewIfNeeded();
+  ok(await D.evaluate(() => document.documentElement.scrollWidth <= 391), "the feedback box fits a phone screen");
+  await D.screenshot({ path: path.join(__dirname, "shot-feedback-foot.png") }); await D.setViewportSize({ width: 1280, height: 1000 });
 
   // close the sale: Bob wins card 3, leftovers land in the archive; Ann buys one
   await pool.query(`update claims set confirmed_at = confirmed_at - interval '1 minute'; update sales set closes_at = now() - interval '1 second' where id = '${SALE}'`);
@@ -148,6 +163,9 @@ const gotIt = (page) => page.waitForSelector(".gotit .gt", { timeout: 8000 }).th
   await A.waitForSelector(".atile");
   ok((await q1(`select status from sales where id = '${SALE}'`)).status === "closed" && (await q1("select h.handle from sale_cards c join profiles h on h.user_id = c.winner where c.num = 3")).handle === "bob", "the sale closed on time by itself; Bob won card 3");
   ok((await A.locator(".atile").count()) === 11, "the 11 unclaimed cards are searchable leftovers");
+  await A.click('.bk-tabs [data-tab="open"]');
+  ok((await A.locator(".nodrop .btn.primary").count()) === 1 && !(await A.textContent("#main")).includes("No sales are open"), "with nothing open, the box shows what's next and a button");
+  await A.click('#main .row2 [data-tab="archive"]'); await A.waitForSelector(".atile");
   await A.fill("#aq", "card 12"); await A.waitForTimeout(700);
   ok((await A.locator(".atile").count()) === 1, "searching the archive finds one card");
   await A.click('.atile [data-act="buy"][data-ship="0"]'); await A.waitForTimeout(800);
