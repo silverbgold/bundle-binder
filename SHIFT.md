@@ -17,6 +17,9 @@ For anyone (person or AI) working on Brick Room at the same time. Pull before yo
 - Atlas `/ask` in Discord: built, waiting for its two keys in Supabase.
 - Database changes and edge functions. Say so here before touching either, so two changes don't collide.
 
+## Taken (Duet)
+- Dec 22, 11:20 PM ET (Dec 21): took all three free jobs: proofread FAQ, terms and join pages (phone + computer), draft X and Discord reminders, draft pinned buyer-question answers. Drafts only, nothing posted, no code changes.
+
 ## Free to take
 - Proofread the FAQ, terms and join pages on a phone and a computer. Note problems here.
 - Draft (don't post) reminder text for X and Discord for the drop.
