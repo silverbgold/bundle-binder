@@ -476,6 +476,12 @@ const gotIt = (page) => page.waitForSelector(".gotit .gt", { timeout: 8000 }).th
   ok(true, "a seller's reset link opens “Choose a new password” in the dashboard");
   await SR.context().close();
 
+  // remove an old sale from the list
+  await S.click('[data-act="tab"][data-tab="sales"]'); await S.waitForSelector('[data-bk="open-sale"], [data-bk="list"]'); if (await S.locator('[data-bk="list"]').count()) await S.click('[data-bk="list"]');
+  await S.waitForSelector(`[data-bk="del-sale"][data-id="${SALE}"]`); const RM = S.locator(`[data-bk="del-sale"][data-id="${SALE}"]`);
+  await RM.click(); ok((await RM.textContent()) === "Confirm remove", "Remove asks once more before doing anything");
+  await RM.click(); await S.waitForFunction((x) => !document.querySelector(`[data-bk="open-sale"][data-id="${x}"]`), SALE);
+  ok((await q1(`select removed_at is not null r from sales where id = '${SALE}'`)).r && (await q1("select count(*)::int n from sale_cards where winner is not null")).n > 0, "a removed sale leaves the list and buyers keep their cards");
   await browser.close(); srv.close(); await pool.end();
   console.log(H.failures ? `\n${H.failures} FAILED` : "\nALL BRICK END-TO-END TESTS PASSED");
   process.exit(H.failures ? 1 : 0);

@@ -110,4 +110,21 @@ select claim_seller_invite(:'rae_code');
 reset role;
 select pg_temp.check((select s.name || '|' || s.slug from admins a join sellers s on s.id = a.seller_id where a.user_id = 'dddddddd-0000-0000-0000-00000000000d') = 'Rae''s Rookies|rae-s-rookies', 'using the invite creates Rae''s store and ties her login to it');
 
+-- removing sales
+select id as sold_sale from sales s where exists (select 1 from sale_cards c where c.sale_id = s.id and c.winner is not null) limit 1 \gset
+update sales set opens_at = now() - interval '2 days', closes_at = now() - interval '1 day', status = 'closed', published = true where id = :'sold_sale';
+create temp table before_rm as select id, stack_id, win_cents from sale_cards where sale_id = :'sold_sale' and winner is not null;
+insert into sales (name, opens_at, closes_at, published) values ('rm live', now() - interval '1 hour', now() + interval '1 hour', true), ('rm draft', now(), now() + interval '1 hour', false);
+select id as live_sale from sales where name = 'rm live' \gset
+select id as draft_sale from sales where name = 'rm draft' \gset
+select pg_temp.as_user('dddddddd-0000-0000-0000-00000000000d');
+select pg_temp.expect_error(format('select remove_sale(%L)', :'live_sale'), 'not_allowed');
+select user_id as own from admins where seller_id is null limit 1 \gset
+select pg_temp.as_user(:'own');
+select pg_temp.expect_error(format('select remove_sale(%L)', :'live_sale'), 'still_running');
+select pg_temp.check(remove_sale(:'draft_sale') = 'deleted', 'a sale nobody touched is deleted');
+select pg_temp.check(remove_sale(:'sold_sale') = 'hidden', 'a sale with buyers is hidden instead');
+select pg_temp.check(not exists (select 1 from brick_sales() where id = :'sold_sale') and not exists (select 1 from sale_covers() where sale_id = :'sold_sale') and not exists (select 1 from sale_cards where sale_id = :'sold_sale' and status in ('open', 'archive')), 'a removed sale and its leftovers are off the site');
+select pg_temp.check((select count(*) from before_rm) > 0 and not exists (select 1 from before_rm b join sale_cards c on c.id = b.id where c.stack_id is distinct from b.stack_id or c.win_cents is distinct from b.win_cents or c.winner is null), 'buyers keep the cards they won');
+
 do $$ begin raise notice 'ALL STORE TESTS PASSED'; end $$;

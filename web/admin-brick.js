@@ -42,7 +42,7 @@
   /* ---------- data ---------- */
   async function loadSales() {
     var sb = X().sb;
-    var q = sb.from("sales").select("*").order("opens_at", { ascending: false });
+    var q = sb.from("sales").select("*").is("removed_at", null).order("opens_at", { ascending: false });
     if (!owner()) q = q.eq("seller_id", myStore().id);   // published sales are public, so a store filters to its own
     var r = await Promise.all([q, sb.rpc("brick_sales"), sb.from("sellers").select("*").order("name"), sb.from("events").select("*").order("starts_at", { ascending: false })]);
     K.sales = r[0].data || []; K.stats = {}; (r[1].data || []).forEach(function (x) { K.stats[x.id] = x; });
@@ -64,7 +64,7 @@
       + '<p class="note">Name the sale, set when claims open and close (ET), the A–D prices and cards per board, then upload your scans. The site numbers the cards, builds the boards and opens them on time.</p>'
       + (K.sales.length ? '<div class="bktable"><table><thead><tr><th>Sale</th><th>Status</th><th>Opens</th><th>Closes</th><th>Prices</th><th class="r">Cards</th><th class="r">Claimed</th><th></th></tr></thead><tbody>'
         + K.sales.map(function (s) { var st = STATE[stateOf(s)], x = K.stats[s.id] || {}; return '<tr><td><b>' + esc(s.name) + '</b>' + (s.seller_id ? '<br><small class="note">' + esc((K.sellers.find(function (z) { return z.id === s.seller_id; }) || {}).name || "") + '</small>' : '') + '</td><td><span class="chip ' + st[1] + '">' + st[0] + '</span></td><td>' + esc(etLabel(s.opens_at)) + '</td><td>' + esc(etLabel(s.closes_at)) + '</td><td class="note">' + prices(s) + '</td><td class="r">' + (x.cards_posted || 0) + '</td><td class="r">' + (x.cards_sold || 0) + '</td>'
-          + '<td class="acts1"><button class="btn sm" data-bk="open-sale" data-id="' + s.id + '">Open</button><button class="btn sm ghost" data-bk="dup" data-id="' + s.id + '">Duplicate</button></td></tr>'; }).join("") + '</tbody></table></div>' : '<p class="empty">No stack sales yet. Tap “Create stack sale” to make the first one.</p>')
+          + '<td class="acts1"><button class="btn sm" data-bk="open-sale" data-id="' + s.id + '">Open</button><button class="btn sm ghost" data-bk="dup" data-id="' + s.id + '">Duplicate</button>' + (!s.published || stateOf(s) === "closed" ? '<button class="btn sm ghost danger" data-bk="del-sale" data-id="' + s.id + '">Remove</button>' : '') + '</td></tr>'; }).join("") + '</tbody></table></div>' : '<p class="empty">No stack sales yet. Tap “Create stack sale” to make the first one.</p>')
       + '</section>';
   }
 
@@ -247,7 +247,7 @@
     m.innerHTML = '<section class="panel bkp"><div class="row2"><button class="btn ghost sm" data-bk="list">← Stack sales</button><span class="chip ' + STATE[st][1] + '">' + STATE[st][0] + '</span></div>'
       + '<div class="row2"><div><h2>' + esc(s.name) + '</h2><p class="note">' + prices(s) + ' · ' + K.detail.length + ' cards · ' + Object.keys(boards).length + ' board' + (Object.keys(boards).length === 1 ? '' : 's') + ' of ' + per + ' · ' + claimed + ' claimed</p><p class="note">Opens ' + esc(etLabel(s.opens_at)) + ' · closes ' + esc(etLabel(s.closes_at)) + '</p></div>'
       + '<div class="acts1">' + (s.published ? (st !== "closed" ? '<button class="btn sm" data-bk="unpublish">Unpublish</button>' : '') : '<button class="btn sm primary" data-bk="publish">Publish</button>')
-      + '<button class="btn sm" data-bk="edit-sale">Edit</button><button class="btn sm" data-bk="boardimgs">Download board images</button>' + (st === "open" ? '<button class="btn sm danger" data-bk="close-now">Close now</button>' : '') + (!s.published ? '<button class="btn sm danger" data-bk="del-sale">Delete</button>' : '') + '</div></div>'
+      + '<button class="btn sm" data-bk="edit-sale">Edit</button><button class="btn sm" data-bk="boardimgs">Download board images</button>' + (st === "open" ? '<button class="btn sm danger" data-bk="close-now">Close now</button>' : '') + (!s.published || st === "closed" ? '<button class="btn sm danger" data-bk="del-sale" data-id="' + s.id + '">Remove</button>' : '') + '</div></div>'
       + '<div id="saleedit"></div></section>'
       + '<div class="salemgr"><section class="panel bkp"><h3>Boards</h3>' + Object.keys(boards).sort(function (a, b) { return a - b; }).map(function (bn) {
         return '<div class="mboard"><div class="bpvh">Board ' + bn + '</div><div class="bpvg" style="--c:' + colsFor(per) + '">' + boards[bn].map(function (c) {
@@ -460,7 +460,10 @@
       if (t.getAttribute("data-armed") !== "1") { t.setAttribute("data-armed", "1"); t.textContent = "Confirm: close now"; return; }
       await sb.from("sales").update({ closes_at: new Date().toISOString() }).eq("id", K.saleId); await sb.rpc("close_due_sales"); await loadSales(); await loadSaleDetail(); renderSale(); toast("Closed. Winners are set and draft invoices are ready in Stacks.");
     }
-    else if (a === "del-sale") { if (t.getAttribute("data-armed") !== "1") { t.setAttribute("data-armed", "1"); t.textContent = "Confirm delete"; return; } await sb.from("sales").delete().eq("id", K.saleId); K.view = "list"; await loadSales(); renderSales(); }
+    else if (a === "del-sale") { if (t.getAttribute("data-armed") !== "1") { t.setAttribute("data-armed", "1"); t.textContent = "Confirm remove"; toast("This takes the sale and its unsold cards off the site. Buyers keep what they already won or bought. Tap again to confirm."); return; }
+      t.disabled = true; var rd = await sb.rpc("remove_sale", { p_sale: id });
+      if (rd.error) { t.disabled = false; toast(/still_running/.test(rd.error.message) ? "Close or unpublish this sale first." : rd.error.message); return; }
+      K.view = "list"; await loadSales(); renderSales(); toast("Sale removed."); }
     else if (a === "edit-sale") { el("saleedit").innerHTML = editSaleHTML(saleRow()); }
     else if (a === "edit-cancel") { el("saleedit").innerHTML = ""; }
     else if (a === "edit-save") {

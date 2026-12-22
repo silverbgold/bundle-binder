@@ -171,6 +171,29 @@ language sql stable security definer set search_path = public as $$
 $$;
 
 -- ───────────────────────────── buyer views, per store ─────────────────────────────
+-- take an old sale away. Never while it is scheduled or open. If anyone claimed or bought from it, the sale is hidden and its
+-- unsold cards are pulled, but buyers keep their cards and invoices; otherwise it is deleted outright.
+alter table sales add column if not exists removed_at timestamptz;
+create or replace function remove_sale(p_sale uuid) returns text
+language plpgsql volatile security definer set search_path = public as $$
+declare s sales;
+begin
+  select * into s from sales where id = p_sale for update;
+  if not found or not can_store(s.seller_id) then raise exception 'not_allowed'; end if;
+  if s.published and (s.status <> 'closed' and s.closes_at > now()) then raise exception 'still_running'; end if;
+  if s.published and s.status <> 'closed' then perform close_due_sales(); end if;
+  if exists (select 1 from sale_cards where sale_id = p_sale and (winner is not null or stack_id is not null))
+     or exists (select 1 from claims where sale_id = p_sale) or exists (select 1 from invoices where sale_id = p_sale) then
+    update sale_cards set status = 'void' where sale_id = p_sale and status in ('open', 'archive');
+    update sales set removed_at = now() where id = p_sale;
+    return 'hidden';
+  end if;
+  delete from sales where id = p_sale;
+  return 'deleted';
+end $$;
+revoke all on function remove_sale(uuid) from public, anon;
+grant execute on function remove_sale(uuid) to authenticated;
+
 create or replace function brick_sales() returns table (
   id uuid, name text, format text, per_board int, opens_at timestamptz, closes_at timestamptz, state text,
   price_full_cents int, price_a_cents int, price_b_cents int, price_c_cents int, price_d_cents int,
@@ -189,7 +212,7 @@ language sql stable security definer set search_path = public as $$
          case when now() >= s.opens_at then (select c.front_path from sale_cards c where c.sale_id = s.id order by c.num limit 1) end,
          clock_timestamp()
     from sales s left join sellers sl on sl.id = s.seller_id left join events e on e.id = s.event_id
-   where s.published or can_store(s.seller_id)
+   where s.removed_at is null and (s.published or can_store(s.seller_id))
    order by s.opens_at desc
 $$;
 
@@ -197,7 +220,7 @@ $$;
 create or replace function sale_covers() returns table (sale_id uuid, fronts text[])
 language sql stable security definer set search_path = public as $$
   select s.id, (select array_agg(x.front_path order by x.num) from (select c.front_path, c.num from sale_cards c where c.sale_id = s.id and c.front_path <> '' order by c.num limit 3) x)
-    from sales s where now() >= s.opens_at and (s.published or can_store(s.seller_id))
+    from sales s where s.removed_at is null and now() >= s.opens_at and (s.published or can_store(s.seller_id))
 $$;
 revoke all on function sale_covers() from public;
 grant execute on function sale_covers() to anon, authenticated;
