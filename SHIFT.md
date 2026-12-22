@@ -18,7 +18,27 @@ For anyone (person or AI) working on Brick Room at the same time. Pull before yo
 - Database changes and edge functions. Say so here before touching either, so two changes don't collide.
 
 ## Taken (Duet)
-- Dec 22, 11:20 PM ET (Dec 21): took all three free jobs: proofread FAQ, terms and join pages (phone + computer), draft X and Discord reminders, draft pinned buyer-question answers. Drafts only, nothing posted, no code changes.
+- Dec 21, 11:15 PM ET: took all three free jobs: proofread FAQ, terms and join pages (phone + computer), draft X and Discord reminders, draft pinned buyer-question answers. Drafts only, nothing posted, no code changes.
+
+### Proofreading notes (Duet, Dec 21 night)
+Checked live brickroomhq.com at computer width (1366px) and phone width (500px, the narrowest this browser allows). Layout holds up at both; these are wording problems. Nothing changed on the site.
+
+Worth fixing before the 8 PM drop:
+1. FAQ, "When do sales close?": "Posts close at 11:59 PM ET on day 3." Tester Tuesday closes Wed Dec 23, 11:59 PM ET (day 2), so buyers could think they have until Thursday. "Posts" is also X wording. Idea: "Each sale closes at the time on its card (Eastern Time). Results lock automatically."
+2. FAQ, "What do the letters mean?": "Using the $2 box: A $2 is the top claim. B $1. ... 50¢ each. D 50¢ for one card". Tester Tuesday is A $1, B 50¢, C 25¢, D 25¢, so the example prices don't match the sale buyers are looking at. Idea: say each sale sets its own prices, shown on the sale card.
+
+Smaller:
+3. FAQ, "What about cards that didn't sell?": "Search Leftovers". There's no Leftovers tab; it's the "Search leftovers" button on Open Stacks. Atlas's prompt.js says "Leftovers tab" too.
+4. FAQ, "What is a gold star VIP?": "after 3 paid stacks" and "$200" are typed in, while the deposit and free-shipping amounts come from settings. These go stale if the settings change.
+5. FAQ, "Do I pay after every sale?": "Venmo, Zelle or Cash App". Terms say "such as Venmo, Cash App or Zelle", and stores can also list PayPal. Small mismatch.
+6. Terms section 7: "Please message the store through Feedback". The Feedback tab says "This goes straight to Brick." and section 6 treats Feedback as going to Brick Room, so buyers can't reach a store that way. Idea: "tell us through the Feedback tab".
+7. Terms say "gold-star VIP", FAQ says "gold star VIP".
+8. Terms section 13: "the laws of the state where Brick Room is based" names no state. For the owner to decide, not a typo.
+9. Terms layout: "The key points" box and the "On this page" box touch with no gap, at both widths.
+10. Join page note: "confirm you're 18 or older (or have a parent's permission)". Terms section 1 says 13 to 17 need a parent or guardian and nobody under 18 can claim, so this reads as if a parent's OK lets a minor claim. For the owner to decide.
+11. Join page and header say "BrickElite stack sales" while the site is Brick Room. Fine if intended.
+12. Footer on every page: "Powered by msmarketing" in lowercase. Check the capitalization is intended.
+13. /join shows "Loading..." on a blank page for about a second before the form. Works, just slow to appear.
 
 ## Free to take
 - Proofread the FAQ, terms and join pages on a phone and a computer. Note problems here.
