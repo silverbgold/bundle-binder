@@ -71,6 +71,7 @@ select pg_temp.as_user(:ann); select claim_card(pg_temp.cid(2), 'A');
 select pg_temp.as_user(:bob);
 select pg_temp.check((select my_bumped from brick_board('5a1e0000-0000-0000-0000-000000000001') where num = 2), 'Bob sees he was bumped on card 2');
 select pg_temp.check((select state from json_to_recordset((my_brick())->'claims') as x(state text, num int) where num = 2) = 'bumped', 'My Stack lists card 2 as bumped');
+select pg_temp.check((select lead_letter = 'A' and not lead_mine from json_to_recordset((my_brick())->'claims') as x(lead_letter text, lead_mine boolean, num int) where num = 2), 'and says an A holds it, not Bob''s own claim');
 select pg_temp.check((select being_claimed from brick_board('5a1e0000-0000-0000-0000-000000000001') where num = 2), 'others see "being claimed" during Ann''s countdown');
 
 -- 4. the 3-2-1 undo, and the next in line

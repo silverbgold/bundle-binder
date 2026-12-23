@@ -441,6 +441,7 @@ begin
         select k.id, k.letter, k.cents, k.confirmed_at, k.locks_at, k.card_id, c.num, b.num as post, c.front_path as front, c.title,
                s.id as sale_id, s.name as sale, s.closes_at, s.seller_id, sale_state(s) as sale_state,
                case when (card_leader(k.card_id)).id = k.id then 'leading' else 'bumped' end as state,
+               (card_leader(k.card_id)).letter as lead_letter, (card_leader(k.card_id)).user_id = me as lead_mine,
                (select count(*) from sale_cards c2 where c2.board_id = k.board_id and c2.status = 'open'
                   and not exists (select 1 from claims k2 where k2.card_id = c2.id and k2.status = 'active' and k2.letter in ('F','A','B')))::int as c_cards
           from claims k join sale_cards c on c.id = k.card_id join boards b on b.id = k.board_id join sales s on s.id = k.sale_id

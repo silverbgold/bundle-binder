@@ -53,6 +53,7 @@
     if (d) return d + "d " + h + "h"; if (h) return h + "h " + String(m).padStart(2, "0") + "m"; return m + ":" + String(sec).padStart(2, "0");
   }
   function etTime(iso) { try { return new Date(iso).toLocaleString("en-US", { timeZone: "America/New_York", weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) + " ET"; } catch (e) { return new Date(iso).toLocaleString(); } }
+  function isTop(l) { return l === "A" || l === "F"; }   // nothing beats these
   function isPhone() { return window.matchMedia("(max-width: 720px)").matches; }
   function letterPrice(s, l) { return l === "F" ? s.price_full_cents : s["price_" + l.toLowerCase() + "_cents"]; }
   function letterMeaning(s, l, boardNum, num) {
@@ -95,6 +96,9 @@
     var r = await sb.rpc("my_brick");
     if (!r.error && r.data) {
       var prev = B.brick; B.brick = r.data; B.profile = r.data.profile;
+      // raising your own claim isn't being bumped, and a C covers its whole board, so one card taken from it isn't either
+      B.brick.claims = (B.brick.claims || []).filter(function (k) { return k.letter === "C" || k.state !== "bumped" || !k.lead_mine; });
+      B.brick.claims.forEach(function (k) { if (k.letter === "C") k.state = "leading"; });
       if (r.data.server_now) B.offset = Date.parse(r.data.server_now) - Date.now();
       detectOutbid(prev, B.brick);
     }
@@ -118,7 +122,7 @@
     var was = {}; (prev.claims || []).forEach(function (k) { was[k.id] = k.state; });
     (next.claims || []).forEach(function (k) {
       if (was[k.id] === "leading" && k.state === "bumped") {
-        var msg = "Outbid! Someone topped your " + k.letter + " on card #" + k.num + " (board " + k.post + "). Raise before it closes.";
+        var msg = "Outbid! Someone topped your " + k.letter + " on card #" + k.num + " (board " + k.post + "). " + (isTop(k.lead_letter) ? "They have the top claim, so it can’t be raised." : "Raise before it closes.");
         toast(msg, "alert"); buzz();
         try { if (window.Notification && Notification.permission === "granted" && document.hidden) new Notification("You got outbid", { body: msg }); } catch (e) {}
       }
@@ -136,7 +140,7 @@
       if (k.state !== "leading") { out.bumped++; return; }
       if (k.letter === "C") { out.cPending += k.cents * k.c_cards; out.cCards += k.c_cards; } else { out.leading += k.cents; out.count++; }
     });
-    out.total = out.won + out.leading;
+    out.total = out.won + out.leading + out.cPending;
     return out;
   }
   function totalHTML(compact) {
@@ -151,7 +155,7 @@
       + '<div class="shipgoal"><p class="note">' + (left ? '<b>' + money(left) + '</b> away from free shipping' : '<b>Free shipping unlocked.</b>') + '</p>'
       + '<div class="meter thin" role="progressbar" aria-label="Progress to free shipping" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + pct + '"><i style="width:' + pct + '%"></i></div><p class="goalends"><span>' + money(t.total) + '</span><span>' + money(fs) + '</span></p></div>'
       + '<ul class="kv"><li><span>Leading on</span><b>' + t.count + ' card' + (t.count === 1 ? '' : 's') + ' · ' + money(t.leading) + '</b></li>'
-      + (t.cCards ? '<li><span>C cleanup (pending)</span><b>up to ' + money(t.cPending) + '</b></li>' : '')
+      + (t.cCards ? '<li><span>C cleanup so far</span><b>' + t.cCards + ' card' + (t.cCards === 1 ? '' : 's') + ' · ' + money(t.cPending) + '</b></li>' : '')
       + (t.won ? '<li><span>Already in your Brick</span><b>' + money(t.won) + '</b></li>' : '')
       + (t.bumped ? '<li class="bad"><span>Bumped</span><b>' + t.bumped + '</b></li>' : '')
       + (vip ? '<li><span>VIP credit</span><b>' + money(B.brick.exposure_cents) + ' / ' + money(vip) + '</b></li>' : '') + '</ul>'
@@ -305,35 +309,48 @@
     if (c.status === "archive") return ["unsold", "Leftover"];
     if (c.lead_mine && c.being_claimed) return ["locking", "Locking…"];
     if (c.lead_mine) return ["mine", "YOURS · " + c.lead_letter];
-    if (c.my_bumped) return ["bumped", "Bumped · raise?"];
+    if (c.my_bumped && !isTop(c.lead_letter)) return ["bumped", "Bumped · raise?"];
     if (c.being_claimed) return ["claiming", "Being claimed…"];
+    if (isTop(c.lead_letter)) return ["taken", "Taken · " + (c.lead_letter === "F" ? "" : "A ") + "@" + (c.lead_handle || "")];
     if (c.lead_letter) return ["led", c.lead_letter + " @" + (c.lead_handle || "")];
     return ["open", "Open"];
   }
   function tileHTML(c, big) {
     var st = cardState(c), s = B.sale, open = s.state === "open";
-    var quick = big && B.quick && open && B.session && !(st[0] === "mine");
+    var quick = big && B.quick && open && B.session && st[0] !== "mine" && st[0] !== "taken";
     return '<div class="ctile st-' + st[0] + '" data-card="' + c.card_id + '"><button class="cimg" data-act="card" data-id="' + c.card_id + '" aria-label="Card ' + c.num + ', ' + esc(st[1]) + '">'
       + (c.front ? pic(c.front, "", "cover") : '<span class="noimg">#' + c.num + '</span>')
       + '<span class="cnum">' + c.num + '</span><span class="cstate">' + esc(st[1]) + '</span></button>'
-      + (quick ? '<div class="qbtns">' + (s.format === "full" ? ['F'] : LETTERS).map(function (l) { return '<button class="qb" data-act="pick" data-id="' + c.card_id + '" data-l="' + l + '">' + (l === "F" ? "Full" : l) + '<small>' + cents(letterPrice(s, l)) + '</small></button>'; }).join("") + '</div>' : '')
+      + (quick ? '<div class="qbtns">' + (s.format === "full" ? ['F'] : LETTERS).map(function (l) { return '<button class="qb" data-act="pick" data-id="' + c.card_id + '" data-l="' + l + '"' + (allowed(c, l) ? '' : ' disabled') + '>' + (l === "F" ? "Full" : l) + '<small>' + cents(letterPrice(s, l)) + '</small></button>'; }).join("") + '</div>' : '')
       + '</div>';
   }
   function saleHTML() {
     var s = B.sale, boards = B.boards;
     var h = '<div class="row2"><button class="btn ghost sm" data-act="back">← All sales</button>' + (s.state === "open" ? '<span class="cd inline"><span class="eyebrow">Closes in</span> <b data-countdown="' + esc(s.closes_at) + '">' + fmtLeft(Date.parse(s.closes_at) - now()) + '</b></span>' : '<span class="chip">Closed</span>') + '</div>'
       + '<div class="salehead"><h2>' + esc(s.name) + '</h2>' + byStore(s) + '<p class="note">' + priceLine(s) + ' · ' + s.cards_posted + ' cards · closes ' + esc(etTime(s.closes_at)) + '</p></div>';
+    if (s.format !== "full") h += '<ul class="lkey" aria-label="What the letters mean">'
+      + [["A", "", "Top claim. Nobody can beat it."], ["B", "", "Beats C and D. Only an A beats it."], ["C", " each", "Cleanup: every card on the board without an A or B when the sale closes."], ["D", "", "Just this card, if nobody takes C on that board."]].map(function (x) { return '<li><em class="bl l-' + x[0] + '">' + x[0] + '</em><span><b>' + cents(letterPrice(s, x[0])) + x[1] + '</b> ' + x[2] + '</span></li>'; }).join("") + '</ul>';
     if (!boards.length) return h + '<p class="empty">' + (s.state === "upcoming" ? 'The cards appear when the sale opens.' : 'Loading boards…') + '</p>';
+    var seen = seenBoards(), left = boards.filter(function (b) { return !seen[b.id]; }).length;
+    h += '<div class="seenbar"><span class="seg" role="group" aria-label="Which boards to show"><button data-act="unseen" data-v="0" aria-pressed="' + !B.unseen + '">All boards</button><button data-act="unseen" data-v="1" aria-pressed="' + !!B.unseen + '">Not seen yet (' + left + ')</button></span></div>';
+    if (B.unseen && !left) h += '<p class="empty">You’ve looked at every board.</p>';
     h += '<div class="boardgrid">' + boards.map(function (b, i) {
-      var c = cols(s.per_board), mine = b.cards.filter(function (x) { return cardState(x)[0] === "mine"; }).length, bumped = b.cards.filter(function (x) { return x.my_bumped; }).length;
+      if (B.unseen && seen[b.id]) return "";
+      var badge = function (x) { return x.lead_letter ? '<em class="bl l-' + x.lead_letter + '">' + (x.lead_letter === "F" ? "✕" : x.lead_letter) + '</em>' : ''; }, sn = seen[b.id] ? ' · <span class="seen">Seen ✓</span>' : '';
+      var c = cols(s.per_board), mine = b.cards.filter(function (x) { return cardState(x)[0] === "mine"; }).length, bumped = b.cards.filter(function (x) { return cardState(x)[0] === "bumped"; }).length;
       if (b.photo) return '<button class="bthumb" data-act="board" data-i="' + i + '"><span class="bphoto" style="aspect-ratio:' + b.photo.r + '"><img src="' + esc(imgUrl(b.photo.src)) + '" alt="Board ' + b.num + ' photo" loading="lazy">'
-        + b.cards.map(function (x) { return '<span class="bspot st-' + cardState(x)[0] + '" style="' + spotStyle(x) + '"><i>' + x.num + '</i></span>'; }).join("") + '</span>'
-        + '<span class="blabel">Board ' + b.num + (mine ? ' · <b class="okc">' + mine + ' yours</b>' : '') + (bumped ? ' · <b class="badc">' + bumped + ' bumped</b>' : '') + '</span></button>';
-      return '<button class="bthumb" data-act="board" data-i="' + i + '" style="--c:' + c + '"><span class="bgrid">' + b.cards.map(function (x) { var st = cardState(x)[0]; return '<span class="bcell st-' + st + '">' + (x.front ? pic(x.front, "", "cover") : '') + '<i>' + x.num + '</i></span>'; }).join("") + '</span>'
-        + '<span class="blabel">Board ' + b.num + (mine ? ' · <b class="okc">' + mine + ' yours</b>' : '') + (bumped ? ' · <b class="badc">' + bumped + ' bumped</b>' : '') + '</span></button>';
+        + b.cards.map(function (x) { return '<span class="bspot st-' + cardState(x)[0] + '" style="' + spotStyle(x) + '"><i>' + x.num + '</i>' + badge(x) + '</span>'; }).join("") + '</span>'
+        + '<span class="blabel">Board ' + b.num + sn + (mine ? ' · <b class="okc">' + mine + ' yours</b>' : '') + (bumped ? ' · <b class="badc">' + bumped + ' bumped</b>' : '') + '</span></button>';
+      return '<button class="bthumb" data-act="board" data-i="' + i + '" style="--c:' + c + '"><span class="bgrid">' + b.cards.map(function (x) { var st = cardState(x)[0]; return '<span class="bcell st-' + st + '">' + (x.front ? pic(x.front, "", "cover") : '') + '<i>' + x.num + '</i>' + badge(x) + '</span>'; }).join("") + '</span>'
+        + '<span class="blabel">Board ' + b.num + sn + (mine ? ' · <b class="okc">' + mine + ' yours</b>' : '') + (bumped ? ' · <b class="badc">' + bumped + ' bumped</b>' : '') + '</span></button>';
     }).join("") + '</div>';
     return h;
   }
+
+  // boards this visitor has opened, kept on their own device
+  function seenKey() { return "bk-seen-" + (B.sale ? B.sale.id : ""); }
+  function seenBoards() { var o = {}; (ls(seenKey()) || "").split(",").forEach(function (x) { if (x) o[x] = 1; }); return o; }
+  function markSeen(id) { var o = seenBoards(); if (!o[id]) { o[id] = 1; ls(seenKey(), Object.keys(o).join(",")); } }
 
   /* ---------- zoomed board ---------- */
   function openBoard(i, fromEl) {
@@ -342,6 +359,7 @@
   function renderZoom(fromEl) {
     var ov = document.getElementById("overlay"); if (!ov) return;
     if (!B.zoom || B.board == null || !B.boards[B.board]) { ov.innerHTML = ""; document.body.classList.remove("noscroll"); return; }
+    markSeen(B.boards[B.board].id);
     var s = B.sale, b = B.boards[B.board], per = s.per_board, pm = photoMode(b), vs = pm ? b.cards.length : viewSize(per), pages = Math.ceil(b.cards.length / vs);
     if (B.page >= pages) B.page = pages - 1;
     var shown = b.cards.slice(B.page * vs, B.page * vs + vs), c = isPhone() && vs === 6 ? 2 : cols(vs), big = c <= 2;
@@ -382,7 +400,7 @@
     if (s.state !== "open" || c.status !== "open") return false;
     var abLead = lead && rank[lead] <= 2 ? lead : null;
     if (l === "A" || l === "B" || l === "F") return !abLead || rank[l] < rank[abLead];
-    if (l === "C") return !c.board_c_handle;
+    if (l === "C") return !c.board_c_handle && !abLead;   // start a cleanup from a card it would cover
     return !lead;
   }
   function openCard(id, preset) {
@@ -398,12 +416,14 @@
     var st = cardState(c), b = boardOf(c), flipped = !!B.flip[c.card_id], letters = s.format === "full" ? ["F"] : LETTERS;
     var h = '<div class="mback" data-act="mclose"></div><div class="mcard" role="dialog" aria-label="Card ' + c.num + '"><button class="btn ghost sm mx" data-act="mclose" aria-label="Close">✕</button>'
       + '<div class="flipwrap"><div class="flipper' + (flipped ? ' flipped' : '') + '"><div class="face front">' + (c.front ? pic(c.front, "Card " + c.num + " front") : '<span class="noimg">#' + c.num + '</span>') + '</div>'
-      + '<div class="face back">' + (c.back ? pic(c.back, "Card " + c.num + " back") : '<span class="noimg">No back photo</span>') + '</div></div><span class="cnum big">' + c.num + '</span></div>'
+      + '<div class="face back">' + (c.back ? pic(c.back, "Card " + c.num + " back") : '<span class="noimg">No back photo</span>') + '</div></div><span class="cnum big">' + c.num + '</span>'
+      + (B.modal.step === "confirm" ? '' : '<button class="znav cprev" data-act="cprev" aria-label="Previous card"' + (B.cards[0] === c ? ' disabled' : '') + '>‹</button><button class="znav cnext" data-act="cnext" aria-label="Next card"' + (B.cards[B.cards.length - 1] === c ? ' disabled' : '') + '>›</button>') + '</div>'
       + '<div class="minfo"><div class="row2"><b>Card #' + c.num + ' · board ' + b.num + '</b><button class="btn sm" data-act="flip">' + (flipped ? 'Show front' : 'Flip to back') + '</button></div>'
       + (c.title ? '<p class="note">' + esc(c.title) + '</p>' : '')
       + '<p class="leadline st-' + st[0] + '">' + (c.lead_letter ? (c.lead_mine ? 'You’re leading with <b>' + c.lead_letter + '</b>' : 'Top claim: <b>' + c.lead_letter + '</b> by @' + esc(c.lead_handle || "") + (c.being_claimed ? ' (being claimed)' : '')) : 'No claims yet.') + (c.board_c_handle && c.lead_letter !== "C" ? ' · C cleanup on this board: @' + esc(c.board_c_handle) : '') + '</p>';
     if (B.modal.step === "signin") h += '<p class="note">Sign in to claim this card.</p><button class="btn primary big" data-act="tab" data-tab="account">Sign in or create an account</button>';
     else if (s.state !== "open") h += '<p class="note">' + (s.state === "closed" ? 'This sale has closed.' : 'This sale opens ' + esc(etTime(s.opens_at)) + '.') + '</p>';
+    else if (B.modal.step === "pick" && st[0] === "taken") h += '<p class="note"><b>This card is taken.</b> Nobody can beat ' + (c.lead_letter === "F" ? 'a full claim' : 'an A') + '. Swipe or use the arrows to see the next card.</p>';
     else if (B.modal.step === "pick") {
       h += '<div class="letters">' + letters.map(function (l) { var ok = allowed(c, l); return '<button class="lbtn' + (ok ? '' : ' off') + '" data-act="letter" data-l="' + l + '"' + (ok ? '' : ' disabled') + '><b>' + (l === "F" ? "Full" : l) + '</b><span>' + money(letterPrice(s, l)) + '</span></button>'; }).join("") + '</div>'
         + '<p class="note">Pick a claim. A tap never claims by itself: you’ll confirm on the next screen.</p>';
@@ -413,7 +433,18 @@
         + '<div class="acts"><button class="btn ghost" data-act="letter-back">Back</button><button class="btn primary big" data-act="confirm"' + (B.pending ? ' disabled' : '') + '>Confirm ' + (l === "F" ? "claim" : l) + '</button></div><p class="note">After you confirm, you get 3 seconds to cancel.</p>';
     }
     h += '</div>';
+    var had = ov.querySelector(".mcard"), top = had ? had.scrollTop : 0;
     paint(ov, h);
+    if (had) { var mc = ov.querySelector(".mcard"); mc.style.animation = "none"; if (ov._card === c.card_id) mc.scrollTop = top; }   // slide in only when it opens
+    ov._card = c.card_id;
+  }
+  function cardStep(d) {
+    var n = B.cards[B.cards.findIndex(function (x) { return x.card_id === B.modal.id; }) + d]; if (!n || B.pending || B.modal.step === "confirm") return;
+    B.modal.id = n.card_id; B.modal.letter = null;
+    var i = B.boards.findIndex(function (b) { return b.id === n.board_id; });
+    B.board = i; B.page = photoMode(B.boards[i]) ? 0 : Math.floor(B.boards[i].cards.indexOf(n) / viewSize(B.sale.per_board));
+    if (B.zoom) renderZoom();
+    renderModal();
   }
   async function confirmClaim() {
     var m = B.modal; if (!m || B.pending) return;
@@ -479,7 +510,9 @@
         + '<p class="note">' + depositNote(st, t.total, fs) + ' Sales in this stack: ' + st.sales_done + ' of 2.' + (st.imported ? ' Carried over from Brick’s X sales.' : '') + '</p>'
         + (st.status === "open" && (st.won_cents > 0) ? '<button class="btn sm" data-act="ship" data-id="' + st.id + '">Ship my Brick now</button>' : '') + '</div>';
     }
+    var lost = bumped.filter(function (k) { return isTop(k.lead_letter); }); bumped = bumped.filter(function (k) { return !isTop(k.lead_letter); });
     if (bumped.length) h += '<h3 class="sub bad">Bumped (' + bumped.length + ')</h3><div class="clist2">' + bumped.map(function (k) { return claimRow(k, true); }).join("") + '</div>';
+    if (lost.length) h += '<h3 class="sub">Taken by someone else (' + lost.length + ')</h3><p class="note">Someone has the top claim, so these can’t be raised.</p><div class="clist2">' + lost.map(function (k) { return claimRow(k, true); }).join("") + '</div>';
     h += '<h3 class="sub">Leading now (' + leading.length + ')</h3>' + (leading.length ? '<div class="clist2">' + leading.map(function (k) { return claimRow(k, false); }).join("") + '</div>' : '<p class="empty">No live claims. Head to Open Stacks to start building.</p>');
     var won = st ? st.won : [], items = st ? st.items : [];
     if (won.length || items.length) h += '<h3 class="sub">In your Brick (' + (won.length + items.length) + ')</h3><div class="clist2">' + won.map(function (w) { return '<div class="crow"><span class="thumb">' + (w.front ? pic(w.front, "", "cover") : '') + '</span><span class="grow"><b>#' + w.num + (w.title ? ' · ' + esc(w.title) : '') + '</b><small>' + esc(w.sale) + ' · board ' + w.post + '</small></span><span class="chip ok">' + (w.letter === "L" ? "Leftover" : "Won · " + esc(w.letter)) + '</span><span class="price">' + money(w.cents) + '</span></div>'; }).join("")
@@ -496,10 +529,10 @@
     return "Shipping deposit " + d + " (on your first invoice, or pay it now with your stack number in the note). Reach " + money(fs) + " and it’s credited back.";
   }
   function claimRow(k, bumped) {
-    var cl = k.closes_at ? Date.parse(k.closes_at) - now() : 0;
+    var cl = k.closes_at ? Date.parse(k.closes_at) - now() : 0, gone = bumped && isTop(k.lead_letter);
     return '<div class="crow' + (bumped ? ' bumped' : '') + '"><span class="thumb">' + (k.front ? pic(k.front, "", "cover") : '') + '</span><span class="grow"><b>#' + k.num + ' · ' + (k.letter === "C" ? "C cleanup (board " + k.post + ")" : k.letter) + (k.title ? ' · ' + esc(k.title) : '') + '</b><small>' + esc(k.sale) + ' · board ' + k.post + ' · closes in ' + fmtLeft(cl) + (k.letter === "C" ? ' · ' + k.c_cards + ' card' + (k.c_cards === 1 ? '' : 's') + ' still unclaimed' : '') + '</small></span>'
-      + '<span class="chip ' + (bumped ? 'bad' : 'ok') + '">' + (bumped ? 'Bumped' : 'Leading') + '</span><span class="price">' + money(k.letter === "C" ? k.cents * k.c_cards : k.cents) + '</span>'
-      + (bumped ? '<button class="btn sm primary" data-act="goto" data-sale="' + k.sale_id + '" data-card="' + k.card_id + '">Raise</button>' : '<button class="btn sm ghost" data-act="goto" data-sale="' + k.sale_id + '" data-card="' + k.card_id + '">View</button>') + '</div>';
+      + '<span class="chip ' + (bumped ? 'bad' : 'ok') + '">' + (gone ? 'Taken' : bumped ? 'Bumped' : 'Leading') + '</span><span class="price">' + money(k.letter === "C" ? k.cents * k.c_cards : k.cents) + '</span>'
+      + (bumped && !gone ? '<button class="btn sm primary" data-act="goto" data-sale="' + k.sale_id + '" data-card="' + k.card_id + '">Raise</button>' : '<button class="btn sm ghost" data-act="goto" data-sale="' + k.sale_id + '" data-card="' + k.card_id + '">View</button>') + '</div>';
   }
 
   /* ---------- archive ---------- */
@@ -649,6 +682,9 @@
     else if (a === "board") { openBoard(+t.getAttribute("data-i"), t); }
     else if (a === "zmode") { B.zview = t.getAttribute("data-m"); ls("bk-zview", B.zview); B.page = 0; renderZoom(); }
     else if (a === "unzoom") { B.zoom = false; renderZoom(); renderMain(); }
+    else if (a === "unseen") { B.unseen = t.getAttribute("data-v") === "1"; renderMain(); }
+    else if (a === "cprev") cardStep(-1);
+    else if (a === "cnext") cardStep(1);
     else if (a === "zprev") zoomStep(-1);
     else if (a === "znext") zoomStep(1);
     else if (a === "card") openCard(id);
@@ -724,14 +760,15 @@
   function showAuthErr(m) { var el = document.getElementById("a-err"); if (el) { el.textContent = m; el.hidden = false; } }
   document.addEventListener("keydown", function (e) {
     if (e.key === "Escape") { if (B.modal) { B.modal = null; renderModal(); } else if (B.zoom) { B.zoom = false; renderZoom(); renderMain(); } }
-    if (B.zoom && !B.modal) { if (e.key === "ArrowRight") zoomStep(1); if (e.key === "ArrowLeft") zoomStep(-1); }
+    if (B.modal) { if (e.key === "ArrowRight") cardStep(1); if (e.key === "ArrowLeft") cardStep(-1); }
+    else if (B.zoom) { if (e.key === "ArrowRight") zoomStep(1); if (e.key === "ArrowLeft") zoomStep(-1); }
   });
   // swipe between pages/boards in the zoomed view (one-handed on a phone)
   var sx = null, sy = null;
-  document.addEventListener("touchstart", function (e) { if (!B.zoom || B.modal || !e.target.closest(".zoom")) return; sx = e.touches[0].clientX; sy = e.touches[0].clientY; }, { passive: true });
+  document.addEventListener("touchstart", function (e) { if (!e.target.closest || !(B.modal ? e.target.closest(".mcard") : B.zoom && e.target.closest(".zoom"))) return; sx = e.touches[0].clientX; sy = e.touches[0].clientY; }, { passive: true });
   document.addEventListener("touchend", function (e) {
     if (sx == null) return; var dx = e.changedTouches[0].clientX - sx, dy = e.changedTouches[0].clientY - sy; sx = null;
-    if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.4) zoomStep(dx < 0 ? 1 : -1);
+    if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.4) (B.modal ? cardStep : zoomStep)(dx < 0 ? 1 : -1);
   }, { passive: true });
   function closeOverlays() { B.zoom = false; B.modal = null; renderModal(); var ov = document.getElementById("overlay"); if (ov) ov.innerHTML = ""; document.body.classList.remove("noscroll"); }
   async function openSale(id) {

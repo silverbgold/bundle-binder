@@ -24,6 +24,8 @@ For anyone (person or AI) working on Brick Room at the same time. Pull before yo
 
 - Dec 22, 9:10 PM ET: the screen-flashing fix is live, and one-off Discord notices can be sent (kind `notice` in `discord_posts`, see discord.sql).
 
+- Dec 22, 9:50 PM ET: buyer feedback fixes live (letter badges, taken cards, letter key, seen boards, next/previous card, own raises not shown as bumped, C cleanup in the total). `my_brick` now returns lead_letter and lead_mine. Claim rules and prices unchanged.
+
 ## For the owner to decide
 - Proofreading notes 6 and 7 (terms wording), 5, 11 and 12 (payment names, branding). Nobody change these without the owner.
 

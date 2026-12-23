@@ -235,3 +235,17 @@ button.salecard:hover,.storecard:hover,.bthumb:hover{transform:translateY(-3px);
 .stbio{margin:6px 0;max-width:60ch;white-space:pre-line}
 .storehead .stats{flex-wrap:wrap;margin:4px 0 0}
 @media (max-width:560px){.storehead{flex-direction:column;align-items:flex-start}}
+
+/* who holds what: a letter badge on each card, taken cards, the letter key, seen boards, next/previous card */
+.bl{display:inline-flex;align-items:center;justify-content:center;min-width:20px;height:20px;border-radius:6px;font:800 13px/1 var(--f-mono);font-style:normal;color:#14100a;background:#cfd3dd}
+.bl.l-A,.bl.l-F{background:#ff6b6b} .bl.l-B{background:#f0be6a} .bl.l-C{background:#6fb7ff} .bl.l-D{background:#8fe0b0}
+.bspot .bl,.bcell .bl{position:absolute;right:3px;bottom:3px;box-shadow:0 0 0 1px rgb(0 0 0 / .6)}
+.bspot.st-led{background:rgb(5 6 9 / .25)} .bcell.st-led{opacity:.8}
+.bspot.st-taken{background:rgb(5 6 9 / .68)} .bcell.st-taken{opacity:.4} .zspot.st-taken{background:rgb(5 6 9 / .62)}
+.ctile.st-taken .cimg img,.ctile.st-taken .crop{filter:grayscale(.8) brightness(.5)} .st-taken .cstate{color:#ff9c9c}
+.qb[disabled]{opacity:.3;cursor:not-allowed}
+.lkey{list-style:none;margin:0 0 14px;padding:12px 14px;display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:8px 18px;border:1px solid var(--line);border-radius:12px;font-size:13.5px;color:var(--muted)}
+.lkey li{display:flex;gap:9px;align-items:flex-start} .lkey b{color:var(--ink)} .lkey .bl{flex:none}
+.seenbar{margin:0 0 12px} .seen{color:var(--muted);font-weight:500}
+.flipwrap .znav{position:absolute;top:50%;margin-top:-28px;width:44px;height:56px;z-index:3;background:rgb(7 8 12 / .82)} .cprev{left:-22px} .cnext{right:-22px}
+@media (max-width:720px){.flipwrap .znav{display:block}}
