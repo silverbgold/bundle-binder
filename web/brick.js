@@ -539,6 +539,8 @@
     var p = (st && st.pay) || (B.brick && B.brick.settings.pay) || (B.settings && B.settings.pay) || {}, amt = (amount / 100).toFixed(2), clean = function (v) { return String(v || "").replace(/^[@$]/, "").trim(); }, out = [];
     if (p.venmo) out.push('<a class="btn sm" target="_blank" rel="noopener" href="https://venmo.com/' + encodeURIComponent(clean(p.venmo)) + '?txn=pay&amount=' + amt + '&note=' + encodeURIComponent(note) + '">Venmo</a>');
     if (p.cashapp) out.push('<a class="btn sm" target="_blank" rel="noopener" href="https://cash.app/$' + encodeURIComponent(clean(p.cashapp)) + '/' + amt + '">Cash App</a>');
+    var pp = String(p.paypal || "").trim().replace(/^(https?:\/\/)?(www\.)?(paypal\.me|paypal\.com\/paypalme)\//i, "").replace(/^[@$]/, "").replace(/[\/?].*$/, "");
+    if (pp) out.push(pp.indexOf("@") > 0 ? '<span class="note">PayPal: <b>' + esc(pp) + '</b></span>' : '<a class="btn sm" target="_blank" rel="noopener" href="https://www.paypal.com/paypalme/' + encodeURIComponent(pp) + '/' + amt + '">PayPal</a>');
     if (p.zelle) out.push('<span class="note">Zelle: <b>' + esc(p.zelle) + '</b></span>');
     return out.join(" ");
   }
@@ -550,7 +552,7 @@
       + (i.credit_cents ? '<tr><td>Deposit credited back (you reached free shipping)</td><td class="r">−' + money(i.credit_cents) + '</td></tr>' : '') + (i.shipping_cents ? '<tr><td>Shipping</td><td class="r">' + money(i.shipping_cents) + '</td></tr>' : '')
       + (i.adjust_cents ? '<tr><td>Adjustment</td><td class="r">' + money(i.adjust_cents) + '</td></tr>' : '') + '<tr class="tot"><td>Total</td><td class="r">' + money(i.total_cents) + '</td></tr></tbody></table>'
       + (i.note ? '<p class="note">' + esc(i.note) + '</p>' : '')
-      + (i.status === "sent" ? '<p class="note">Pay with Venmo, Zelle or Cash App and put <b>' + esc(code) + '</b> (your stack number) in the payment note. ' + (i.seller_id && storeOf(i.seller_id) ? 'This invoice is from <b>' + esc(storeOf(i.seller_id).name) + '</b>: pay them directly. Pay within 7 days, or message ' + (storeOf(i.seller_id).handle ? '@' + esc(storeOf(i.seller_id).handle) + ' on X' : 'the store through Feedback') + ' if you need more time.' : 'Pay within 7 days, or message Brick through Feedback if you need more time.') + '</p><div class="paybtns">' + payLinks(i.total_cents, code + " " + i.number, i.seller_id) + '</div>' : '') + '</details>';
+      + (i.status === "sent" ? '<p class="note">Pay with one of the options below and put <b>' + esc(code) + '</b> (your stack number) in the payment note. ' + (i.seller_id && storeOf(i.seller_id) ? 'This invoice is from <b>' + esc(storeOf(i.seller_id).name) + '</b>: pay them directly. Pay within 7 days, or message ' + (storeOf(i.seller_id).handle ? '@' + esc(storeOf(i.seller_id).handle) + ' on X' : 'the store through Feedback') + ' if you need more time.' : 'Pay within 7 days, or message Brick through Feedback if you need more time.') + '</p><div class="paybtns">' + payLinks(i.total_cents, code + " " + i.number, i.seller_id) + '</div>' : '') + '</details>';
   }
   function accountHTML() {
     var p = B.profile || {}, pm = p.pay_methods || {}, invs = (B.brick && B.brick.invoices) || [];
@@ -561,7 +563,7 @@
       + '<label class="field">Shipping address<textarea id="p-addr" rows="3" autocomplete="street-address">' + esc(p.ship_address) + '</textarea></label>'
       + '<fieldset class="deliv"><legend>Send my end-of-sale invoice to</legend><label><input type="radio" name="invto" value="email"' + (p.invoice_to !== "site" ? ' checked' : '') + '> Email (recommended)</label><label><input type="radio" name="invto" value="site"' + (p.invoice_to === "site" ? ' checked' : '') + '> Just show it here</label></fieldset>'
       + '<label class="field">Invoice email<input id="p-invemail" type="email" value="' + esc(p.invoice_email || p.email) + '"></label>'
-      + '<h3>How you pay</h3><div class="cols3"><label class="field">Venmo<input id="pm-venmo" value="' + esc(pm.venmo || "") + '"></label><label class="field">Zelle<input id="pm-zelle" value="' + esc(pm.zelle || "") + '"></label><label class="field">Cash App<input id="pm-cashapp" value="' + esc(pm.cashapp || "") + '"></label></div>'
+      + '<h3>How you pay</h3><div class="cols3"><label class="field">Venmo<input id="pm-venmo" value="' + esc(pm.venmo || "") + '"></label><label class="field">Zelle<input id="pm-zelle" value="' + esc(pm.zelle || "") + '"></label><label class="field">Cash App<input id="pm-cashapp" value="' + esc(pm.cashapp || "") + '"></label><label class="field">PayPal<input id="pm-paypal" value="' + esc(pm.paypal || "") + '"></label></div>'
       + '<div class="acts"><button class="btn primary" data-act="save-profile">Save</button><button class="btn ghost" data-act="signout">Sign out</button></div></div></section>'
       + '<section class="panel"><h3>Invoices</h3>' + (invs.length ? invs.map(invoiceHTML).join("") : '<p class="note">No invoices yet. You get one after every sale.</p>') + '</section>'
       + '<section class="panel"><h3>Alerts</h3><p class="note">Get a pop-up when you’re outbid or a sale is closing, while this page is open.</p><button class="btn sm" data-act="notify">' + (window.Notification && Notification.permission === "granted" ? 'Alerts are on ✓' : 'Turn on alerts') + '</button></section></div>';
@@ -576,7 +578,7 @@
       ["What if I get outbid?", "Every card shows its top letter and who holds it. If someone tops your letter, you get an outbid alert and that claim comes off your running total. While the board is open you can raise: tap the card, pick a higher letter, confirm."],
       ["When do sales close?", "Each sale has its own closing time, in Eastern Time. While a sale is open, its countdown shows how long is left. Results lock automatically. No replies or likes needed."],
       ["How does shipping work?", "When you start a stack you pay a " + dep + " shipping and handling deposit. If your Brick reaches " + fs + ", the deposit is credited back. If it stays under " + fs + ", it covers shipping. Everyone gets two sales to reach " + fs + ". Gold star VIPs skip the deposit."],
-      ["Do I pay after every sale?", "Yes: you get an invoice after every sale. Pay with Venmo, Zelle or Cash App within 7 days and put your stack number in the note. If you’re not a gold star VIP, pay before the next sale to keep claiming."],
+      ["Do I pay after every sale?", "Yes: you get an invoice after every sale. Pay with one of the options on your invoice (such as Venmo, Cash App, Zelle or PayPal) within 7 days and put your stack number in the note. If you’re not a gold star VIP, pay before the next sale to keep claiming."],
       ["What is a gold star VIP?", "Trusted buyers (for example after 3 paid stacks) can carry up to $200 in unpaid claims, skip the deposit and don’t pay between sales. If they don’t reach " + fs + " in two sales, they pay their cards plus " + dep + " shipping."],
       ["I had an open stack on X.", "Sign in with X and your open stack and running total are already waiting. Ship it or keep building. No deposit."],
       ["What about cards that didn’t sell?", "They stay in the archive at their box price. Tap “Search leftovers” on Open Stacks, find a card and add it to your Brick or ship it now."],
@@ -653,7 +655,7 @@
     }
     else if (a === "save-profile") {
       var g = function (x) { var el = document.getElementById(x); return el ? el.value : ""; }, invto = (document.querySelector('input[name="invto"]:checked') || {}).value || "email";
-      var ru = await sb.rpc("update_profile", { p: { handle: g("p-handle"), ship_name: g("p-shipname"), ship_address: g("p-addr"), invoice_to: invto, invoice_email: g("p-invemail"), pay_methods: { venmo: g("pm-venmo"), zelle: g("pm-zelle"), cashapp: g("pm-cashapp") } } });
+      var ru = await sb.rpc("update_profile", { p: { handle: g("p-handle"), ship_name: g("p-shipname"), ship_address: g("p-addr"), invoice_to: invto, invoice_email: g("p-invemail"), pay_methods: { venmo: g("pm-venmo"), zelle: g("pm-zelle"), cashapp: g("pm-cashapp"), paypal: g("pm-paypal") } } });
       toast(ru.error ? errText(ru.error) : "Saved."); if (!ru.error) { B.profile = ru.data; if (B.brick) B.brick.profile = ru.data; }
     }
     else if (a === "notify") { try { Notification.requestPermission().then(function () { renderMain(); }); } catch (er) { toast("This browser doesn’t support alerts."); } }

@@ -18,6 +18,8 @@ For anyone (person or AI) working on Brick Room at the same time. Pull before yo
 - Dec 22: Buying | Selling switch on the shop and the seller dashboard, for seller logins only.
 - Dec 22: `supabase/own_claims.sql` (sellers can't claim in their own sales) is built and tested but NOT on the live database yet. The cloud session applies it after Tester Tuesday closes. Please don't run it early.
 
+- Dec 22, 7:30 PM ET: PayPal added to Brick Builder invoices, the Account page and the FAQ (the owner asked for it before the drop). The button shows once the store saves a PayPal name under Settings, Payment.
+
 ## For the owner to decide
 - Proofreading notes 6 and 7 (terms wording), 5, 11 and 12 (payment names, branding). Nobody change these without the owner.
 
