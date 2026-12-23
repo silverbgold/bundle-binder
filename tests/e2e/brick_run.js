@@ -266,6 +266,9 @@ const gotIt = (page) => page.waitForSelector(".gotit .gt", { timeout: 8000 }).th
   await P.click('[data-act="tab"][data-tab="open"]');
   await P.click('.salecard:has-text("Page test drop")'); await P.waitForSelector(".bphoto");
   ok((await P.locator(".bthumb .bphoto").count()) === 2 && (await P.locator(".bspot").count()) === 18, "buyers see each board as the photo itself, with all 18 cards marked on it");
+  await P.evaluate(() => { document.querySelectorAll(".bphoto img").forEach((i) => { i._kept = true; }); });
+  await P.waitForTimeout(3600);
+  ok(await P.evaluate(() => { const l = Array.from(document.querySelectorAll(".bphoto img")); return l.length === 2 && l.every((i) => i._kept); }), "board photos stay in place when the sale refreshes, so the screen doesn't blink");
   await P.waitForFunction(() => [...document.querySelectorAll(".bphoto img")].every((i) => i.complete && i.naturalWidth > 0));
   await P.click(".bthumb >> nth=1"); await P.waitForSelector(".zphoto");
   ok((await P.locator(".zspot").count()) === 9 && (await P.textContent(".ztitle")).includes("Board 2"), "tapping a board opens its photo with 9 tappable cards");

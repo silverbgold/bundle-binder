@@ -175,13 +175,25 @@
     renderMain();
   }
   function renderSide() { var el = document.getElementById("side"); if (el) el.innerHTML = totalHTML(false); var tb = document.getElementById("topbar"); if (tb) tb.innerHTML = totalHTML(true); }
+  // Redraw without blinking: skip it when nothing changed (countdowns tick on their own), and keep the photos already on screen.
+  function paint(el, html) {
+    var same = html.replace(/(data-countdown="[^"]*">)[^<]*/g, "$1");
+    if (el._same === same && el.firstChild && el._first === el.firstChild) return;
+    var box = document.createElement("div"), old = {}, key = function (i) { return [i.getAttribute("src"), i.className, i.getAttribute("style"), i.alt].join("|"); };
+    el.querySelectorAll("img").forEach(function (i) { (old[key(i)] = old[key(i)] || []).push(i); });
+    box.innerHTML = html;
+    box.querySelectorAll("img").forEach(function (i) { var o = old[key(i)]; if (o && o.length) i.replaceWith(o.shift()); });
+    el.replaceChildren.apply(el, Array.from(box.childNodes));
+    el._same = same; el._first = el.firstChild;
+  }
   function renderMain() {
     var el = document.getElementById("main"); if (!el) return;
     fbFoot();
     if (B.publicHandle) { el.innerHTML = '<p class="note">Loading…</p>'; showPublic(el); return; }
     if (B.tab === "upcoming") el.innerHTML = upcomingHTML();
-    else if (B.tab === "open") el.innerHTML = B.sale ? saleHTML() : openHTML();
-    else if (B.tab === "stores") el.innerHTML = B.sale ? saleHTML() : B.storeSlug ? storeHTML() : storesHTML();
+    else if (B.sale && (B.tab === "open" || B.tab === "stores")) paint(el, saleHTML());
+    else if (B.tab === "open") el.innerHTML = openHTML();
+    else if (B.tab === "stores") el.innerHTML = B.storeSlug ? storeHTML() : storesHTML();
     else if (B.tab === "stack") el.innerHTML = B.session ? stackHTML() : authHTML(false);
     else if (B.tab === "faq") el.innerHTML = faqHTML();
     else if (B.tab === "account") el.innerHTML = B.session ? accountHTML() : authHTML(false);
@@ -334,7 +346,7 @@
     if (B.page >= pages) B.page = pages - 1;
     var shown = b.cards.slice(B.page * vs, B.page * vs + vs), c = isPhone() && vs === 6 ? 2 : cols(vs), big = c <= 2;
     var opts = viewOptions(per);
-    ov.innerHTML = '<div class="zoom" role="dialog" aria-label="Board ' + b.num + '"><div class="zbar"><button class="btn ghost sm" data-act="unzoom" aria-label="Close board">✕</button><div class="ztitle"><b>Board ' + b.num + '</b> <span class="note">of ' + B.boards.length + (pages > 1 ? ' · cards ' + shown[0].spot + '–' + shown[shown.length - 1].spot + ' of ' + b.cards.length : '') + '</span></div>'
+    paint(ov, '<div class="zoom" role="dialog" aria-label="Board ' + b.num + '"><div class="zbar"><button class="btn ghost sm" data-act="unzoom" aria-label="Close board">✕</button><div class="ztitle"><b>Board ' + b.num + '</b> <span class="note">of ' + B.boards.length + (pages > 1 ? ' · cards ' + shown[0].spot + '–' + shown[shown.length - 1].spot + ' of ' + b.cards.length : '') + '</span></div>'
       + (b.photo ? '<span class="seg" role="group" aria-label="Board view"><button data-act="zmode" data-m="photo" aria-pressed="' + pm + '">Photo</button><button data-act="zmode" data-m="cards" aria-pressed="' + !pm + '">Cards</button></span>' : '')
       + (!pm && opts.length > 1 ? '<label class="vsel">Show <select id="viewsize">' + opts.map(function (v) { return '<option value="' + v + '"' + (v === vs ? ' selected' : '') + '>' + v + '</option>'; }).join("") + '</select></label>' : '')
       + '</div><div class="zstage" id="zstage"><button class="znav prev" data-act="zprev" aria-label="Previous"' + (B.board === 0 && B.page === 0 ? ' disabled' : '') + '>‹</button>'
@@ -345,7 +357,7 @@
         : '<div class="zgrid' + (big ? ' big' : '') + '" style="--c:' + c + '">' + shown.map(function (x) { return tileHTML(x, big); }).join("") + '</div>')
       + '<button class="znav next" data-act="znext" aria-label="Next"' + (B.board === B.boards.length - 1 && B.page === pages - 1 ? ' disabled' : '') + '>›</button></div>'
       + (pages > 1 ? '<div class="dots">' + Array.from({ length: pages }, function (_, k) { return '<span class="' + (k === B.page ? 'on' : '') + '"></span>'; }).join("") + '</div>' : '')
-      + '<p class="note zhint">' + (s.state === "open" ? (pm ? 'Tap a card on the photo to zoom in and claim it.' : 'Tap a card to claim it.') + ' Swipe for the next ' + (pages > 1 ? 'cards' : 'board') + '.' : 'This sale is closed.') + (big && s.state === "open" ? ' <label class="qtog"><input type="checkbox" id="quick"' + (B.quick ? ' checked' : '') + '> Quick claim buttons</label>' : '') + '</p></div>';
+      + '<p class="note zhint">' + (s.state === "open" ? (pm ? 'Tap a card on the photo to zoom in and claim it.' : 'Tap a card to claim it.') + ' Swipe for the next ' + (pages > 1 ? 'cards' : 'board') + '.' : 'This sale is closed.') + (big && s.state === "open" ? ' <label class="qtog"><input type="checkbox" id="quick"' + (B.quick ? ' checked' : '') + '> Quick claim buttons</label>' : '') + '</p></div>');
     document.body.classList.add("noscroll");
     var z = ov.querySelector(".zoom");
     if (fromEl && z && z.animate) {
@@ -401,7 +413,7 @@
         + '<div class="acts"><button class="btn ghost" data-act="letter-back">Back</button><button class="btn primary big" data-act="confirm"' + (B.pending ? ' disabled' : '') + '>Confirm ' + (l === "F" ? "claim" : l) + '</button></div><p class="note">After you confirm, you get 3 seconds to cancel.</p>';
     }
     h += '</div>';
-    ov.innerHTML = h;
+    paint(ov, h);
   }
   async function confirmClaim() {
     var m = B.modal; if (!m || B.pending) return;
