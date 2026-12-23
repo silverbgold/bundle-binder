@@ -20,6 +20,8 @@ For anyone (person or AI) working on Brick Room at the same time. Pull before yo
 
 - Dec 22, 7:30 PM ET: PayPal added to Brick Builder invoices, the Account page and the FAQ (the owner asked for it before the drop). The button shows once the store saves a PayPal name under Settings, Payment.
 
+- Dec 22, 7:35 PM ET: the sale is now "Tester Tuesday (copy)" and closes TONIGHT, Tue Dec 22, 11:59 PM ET. The owner confirmed this. Any draft post or pinned answer that says Wednesday is out of date.
+
 ## For the owner to decide
 - Proofreading notes 6 and 7 (terms wording), 5, 11 and 12 (payment names, branding). Nobody change these without the owner.
 
