@@ -449,6 +449,10 @@ const gotIt = (page) => page.waitForSelector(".gotit .gt", { timeout: 8000 }).th
   await S.click(`tr:has-text("ann") [data-bk="stack"]`); await S.waitForSelector('[data-bk="make-inv"]');
   await S.click('[data-bk="make-inv"]'); await S.waitForSelector(".invbox");
   ok((await S.textContent(".invbox")).includes("draft"), "Make invoice now drafts Ann's invoice");
+  { const was = S.viewportSize(); await S.setViewportSize({ width: 390, height: 844 }); await S.locator(".invbox").first().scrollIntoViewIfNeeded(); await S.waitForTimeout(300);
+    const adj = await S.locator(".invbox .inv-adj").first().boundingBox(), note = await S.locator(".invbox .inv-note").first().boundingBox();
+    ok(adj.height < 60 && note.height < 60 && note.width > 200, "the invoice boxes are normal size on a phone");
+    await S.screenshot({ path: path.join(__dirname, "shot-invoice-phone.png") }); await S.setViewportSize(was); }
   await S.click('[data-bk="stacks-back"]'); await S.waitForSelector('[data-bk="drafts"]:not([disabled])');
   await S.click('[data-bk="drafts"]'); await S.waitForSelector('[data-bk="send-all"]');
   await S.fill(".invbox .inv-adj", "-1.00"); await S.fill(".invbox .inv-note", "Thanks Ann!"); await S.click('.invbox [data-bk="inv-save"]'); await S.waitForTimeout(600);

@@ -54,6 +54,7 @@ h2{font-family:var(--f-display);font-stretch:112%;font-size:19px;margin:0}
 .toolbar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:14px}
 .toolbar input,.toolbar select{padding:9px 10px;border:1px solid var(--line);border-radius:8px;background:var(--surface)}
 .toolbar input{flex:1 1 220px;min-width:0}
+.toolbar .field{flex:1 1 160px} .toolbar .field input{flex:none}
 .pkgpick,.pkgbar{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:16px;margin-bottom:20px;display:flex;flex-direction:column;gap:10px}
 .pkglist{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:12px}
 .pkg{display:flex;flex-direction:column;align-items:flex-start;gap:2px;text-align:left;padding:14px 16px;border:1.5px solid var(--line);border-radius:12px;background:var(--paper);cursor:pointer;position:relative;overflow:hidden}
