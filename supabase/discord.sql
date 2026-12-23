@@ -3,12 +3,16 @@
 -- which does nothing until its webhook secrets are saved. Anything not posted within 30 minutes is dropped, so nothing arrives late in a burst.
 create table if not exists discord_posts (
   id uuid primary key default gen_random_uuid(),
-  kind text not null check (kind in ('scheduled', 'opened', 'last_call', 'application', 'feedback', 'weekly', 'test_drops', 'test_owner')),
+  kind text not null check (kind in ('scheduled', 'opened', 'last_call', 'application', 'feedback', 'weekly', 'notice', 'test_drops', 'test_owner')),
   ref uuid not null default gen_random_uuid(),
   created_at timestamptz not null default now(), sent_at timestamptz,
   preview boolean not null default false   -- a sample, sent to the owners' channel whatever the sale's state
 );
 alter table discord_posts add column if not exists preview boolean not null default false;
+-- a one-off message for the public channel: insert into discord_posts (kind, body) values ('notice', '{"title": "…", "text": "…", "button": "…"}')
+alter table discord_posts add column if not exists body jsonb;
+alter table discord_posts drop constraint if exists discord_posts_kind_check;
+alter table discord_posts add constraint discord_posts_kind_check check (kind in ('scheduled', 'opened', 'last_call', 'application', 'feedback', 'weekly', 'notice', 'test_drops', 'test_owner'));
 alter table discord_posts drop constraint if exists discord_posts_kind_ref_key;
 create unique index if not exists discord_posts_once on discord_posts (kind, ref) where not preview;
 alter table discord_posts enable row level security;   -- no policies: server only
@@ -27,6 +31,7 @@ language sql stable security definer set search_path = public as $$
           from sales s left join sellers sl on sl.id = s.seller_id where s.id = d.ref)
       when d.kind = 'application' then (select json_build_object('name', a.name, 'store', a.store_name) from seller_applications a where a.id = d.ref)
       when d.kind = 'feedback' then (select json_build_object('handle', f.handle, 'topic', f.topic, 'message', f.message) from feedback f where f.id = d.ref)
+      when d.kind = 'notice' then d.body::json
       when d.kind = 'weekly' then (select weekly_summary(w.from_at, w.to_at) from weekly_reports w where w.id = d.ref)
     end) order by d.created_at), '[]'::json)
   from (select * from discord_posts d where d.sent_at is null and d.created_at > now() - interval '30 minutes'

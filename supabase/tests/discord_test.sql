@@ -18,4 +18,7 @@ select pg_temp.check(json_array_length(discord_pending()) = 0, 'nothing is poste
 select pg_temp.check(not has_function_privilege('authenticated', 'discord_pending()', 'execute') and not has_function_privilege('anon', 'queue_discord()', 'execute') and not has_table_privilege('authenticated', 'discord_posts', 'select'), 'visitors cannot read or trigger the queue');
 insert into discord_posts (kind, ref, preview) select 'opened', id, true from sales where name = 'draft';
 select pg_temp.check((select (e->>'preview')::boolean from json_array_elements(discord_pending()) e) and json_array_length(discord_pending()) = 1, 'a preview is sent whatever the sale is doing');
+update discord_posts set sent_at = now();
+insert into discord_posts (kind, body) values ('notice', '{"title": "Fixed", "text": "Refresh the page."}');
+select pg_temp.check((select e->>'kind' = 'notice' and not (e->>'preview')::boolean and e->'data'->>'text' = 'Refresh the page.' from json_array_elements(discord_pending()) e) and json_array_length(discord_pending()) = 1, 'a one-off notice carries its own words');
 do $$ begin raise notice 'ALL DISCORD TESTS PASSED'; end $$;

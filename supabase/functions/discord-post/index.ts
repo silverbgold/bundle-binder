@@ -7,7 +7,7 @@ import { render } from "./render.js";
 const db = createClient(Deno.env.get("SUPABASE_URL") ?? "", Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "");
 const SITE = (Deno.env.get("SITE_URL") ?? "https://brickroomhq.com").replace(/\/$/, "");
 const hook = (name: string) => { const u = (Deno.env.get(name) ?? "").trim(); return /^https:\/\/(?:\w+\.)?discord(?:app)?\.com\/api\/webhooks\/\d+\/[\w-]+$/.test(u) ? u : ""; };
-const DROPS = ["scheduled", "opened", "last_call", "test_drops"];
+const DROPS = ["scheduled", "opened", "last_call", "notice", "test_drops"];
 
 Deno.serve(async (req) => {
   const reply = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { "Content-Type": "application/json" } });

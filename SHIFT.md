@@ -22,6 +22,8 @@ For anyone (person or AI) working on Brick Room at the same time. Pull before yo
 
 - Dec 22, 7:35 PM ET: the sale is now "Tester Tuesday (copy)" and closes TONIGHT, Tue Dec 22, 11:59 PM ET. The owner confirmed this. Any draft post or pinned answer that says Wednesday is out of date.
 
+- Dec 22, 9:10 PM ET: the screen-flashing fix is live, and one-off Discord notices can be sent (kind `notice` in `discord_posts`, see discord.sql).
+
 ## For the owner to decide
 - Proofreading notes 6 and 7 (terms wording), 5, 11 and 12 (payment names, branding). Nobody change these without the owner.
 
