@@ -4,6 +4,8 @@ body.noscroll{overflow:hidden}
 .bk-top{flex-direction:column;align-items:stretch;gap:14px;padding-block:18px 14px;margin-bottom:18px}
 .bk-top h1{font-size:clamp(28px,3.6vw,40px);margin:2px 0 4px}
 .bk-top .tagline{font-size:14.5px}
+.btn.discord{margin-top:10px;background:#4752C4;border-color:#4752C4;color:#fff;text-decoration:none}
+.btn.discord:hover{background:#5865F2;border-color:#5865F2}
 /* the menu spans the page: left edge of the content to right edge of the sidebar */
 .bk-tabs{flex-wrap:nowrap;width:100%} .bk-tabs button{flex:1 1 auto;white-space:nowrap;text-align:center}
 .bk-tabs .dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--bad);margin-left:4px;vertical-align:middle}

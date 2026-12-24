@@ -191,7 +191,7 @@
     if (!B.session && !B.browse && !B.publicHandle && !B.storeSlug) { app.innerHTML = authHTML(true); return; }
     var lastCall = B.sales.filter(function (x) { return x.state === "open" && Date.parse(x.closes_at) - now() < 3600000; })[0];
     app.innerHTML = '<div class="topbar" id="topbar">' + totalHTML(true) + '</div>'
-      + '<div class="wrap">' + (B.session && B.seller ? '<nav class="modeswitch" aria-label="Switch between buying and selling"><a href="brick.html" aria-current="page">Buying</a><a href="seller/">Selling</a></nav>' : '') + '<header class="top bk-top"><div><div class="eyebrow">BrickElite stack sales</div><h1>' + esc(s.brick_name || "Brick Room") + '</h1><p class="tagline">Build your Brick, one card at a time. Tap, claim and watch your total.</p></div>'
+      + '<div class="wrap">' + (B.session && B.seller ? '<nav class="modeswitch" aria-label="Switch between buying and selling"><a href="brick.html" aria-current="page">Buying</a><a href="seller/">Selling</a></nav>' : '') + '<header class="top bk-top"><div><div class="eyebrow">BrickElite stack sales</div><h1>' + esc(s.brick_name || "Brick Room") + '</h1><p class="tagline">Build your Brick, one card at a time. Tap, claim and watch your total.</p><a class="btn sm discord" href="/discord/" target="_blank" rel="noopener">Join our Discord</a></div>'
       + '<nav class="tabs bk-tabs" aria-label="Sections">' + TABS.map(function (t) { return '<button data-act="tab" data-tab="' + t[0] + '" aria-pressed="' + (B.tab === t[0]) + '">' + t[1] + ((t[0] === "stack" && totals().bumped) || (t[0] === "alerts" && B.brick && B.brick.alerts_unread) ? ' <span class="dot"></span>' : '') + '</button>'; }).join("") + '</nav></header>'
       + (lastCall ? '<div class="lastcall">⏰ Last call: <b>' + esc(lastCall.name) + '</b> closes in <b data-countdown="' + esc(lastCall.closes_at) + '">' + fmtLeft(Date.parse(lastCall.closes_at) - now()) + '</b></div>' : '')
       + '<div class="bk-layout"><main id="main" class="bk-main"></main><aside class="bk-side panel" id="side">' + totalHTML(false) + '</aside></div><div id="fbfoot"></div></div>'
@@ -244,7 +244,7 @@
       + '<button class="btn primary big" type="submit">' + (B.authMode === "up" ? 'Create free account' : 'Sign in') + '</button>'
       + (B.authMode === "up" ? '<p class="note">By creating an account you agree to the <a href="terms.html" target="_blank" rel="noopener">Terms</a> and <a href="privacy.html" target="_blank" rel="noopener">Privacy policy</a>, and confirm you’re 18 or older (or have a parent’s permission).</p>' : '')
       + '<p class="note">' + (B.authMode === "up" ? 'Have an account? <a href="#" data-act="auth-mode" data-m="in">Sign in</a>' : 'New here? <a href="#" data-act="auth-mode" data-m="up">Create a free account</a>') + ' · <a href="?reset" target="_blank" rel="noopener" id="a-forgot">Forgot password</a></p><p class="warn" id="a-err" hidden></p></form>'
-      + (full ? '<button class="btn ghost" data-act="browse">Just looking? Browse the boards</button>' : '') + '</section>';
+      + (full ? '<button class="btn ghost" data-act="browse">Just looking? Browse the boards</button><a class="btn discord" href="/discord/" target="_blank" rel="noopener">Join our Discord</a>' : '') + '</section>';
     return full ? '<div class="wrap authwrap">' + h + '</div>' : h;
   }
   function resetHTML() {
