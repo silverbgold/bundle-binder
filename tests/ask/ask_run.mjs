@@ -5,7 +5,7 @@ import { rules, live, post } from "../../supabase/functions/discord-ask/prompt.j
 const { subtle } = crypto, hex = (b) => Buffer.from(b).toString("hex"), ok = (m) => console.log("ok   " + m);
 const kp = await subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"]), pub = hex(await subtle.exportKey("raw", kp.publicKey));
 const facts = { now: "Mon, Dec 21, 2026, 11:00 PM ET", deposit: 1000, free_ship: 7500, pay_days: 7, vip_limit: 20000, vip_after: 3, fee_pct: 3, faq: "", extra: "",
-  sales: [{ name: "Tester", store: "Brick Room", state: "upcoming", opens: "Tue, Dec 22, 8:00 PM ET", closes: "Wed, Dec 23, 11:59 PM ET", cards: 270, format: "split", full: 200, a: 100, b: 50, c: 25, d: 25 }] };
+  sales: [{ name: "Tester", store: "Brick Room", state: "upcoming", opens: "Tue, Dec 22, 8:00 PM ET", closes: "Wed, Dec 23, 11:59 PM ET", cards: 270, format: "abck", full: 200, a: 100, b: 50, c: 25, d: 25, k: 15 }] };
 function world(o = {}) {
   const w = { calls: [], asked: [], logs: [], saved: {}, jobs: [] };
   w.d = { url: "https://x/functions/v1/discord-ask", hasKey: () => o.key !== false, hasBot: () => o.bot !== false, names: () => ["HOME", "BOT_TOKEN", "MTU4.abc.def-g"], settings: async () => ({ model: "test-model", public_key: pub }),
@@ -31,7 +31,7 @@ w = world({ key: false }); r = await (await send(w, ask())).json(); assert.equal
 w = world({ fail: true }); await send(w, ask()); assert.match(w.calls[0][2].content, /couldn’t answer/); assert.ok(!w.logs.join().includes("secret")); ok("a failure gets an apology, and logs hold no details");
 w = world({ res: { stop_reason: "refusal", content: [] } }); await send(w, ask()); assert.match(w.calls[0][2].content, /can’t help with that/); ok("a declined question gets a reply");
 assert.ok(post("q".repeat(300), "a".repeat(5000)).content.length <= 2000); ok("long answers fit in Discord");
-assert.match(rules(facts), /\$10 shipping/); assert.match(rules(facts), /reaches \$75/); assert.match(live(facts), /A \$1, B 50¢, C 25¢ each, D 25¢/); ok("prices come from the shop's settings and sales");
+assert.match(rules(facts), /\$10 shipping/); assert.match(rules(facts), /reaches \$75/); assert.match(live(facts), /A \$1, B 50¢, C 25¢, Cleanup 15¢ each/); ok("prices come from the shop's settings and sales");
 const setup = (w) => handle(new Request("https://x/f?setup", { method: "POST" }), w.d).then((r) => r.json());
 w = world(); assert.equal((await setup(w)).ok, false); assert.equal(w.calls.length, 0); ok("setup needs an owner to ask first");
 w = world({ setup: true }); assert.equal((await setup(w)).ok, true); assert.deepEqual(w.calls.map((c) => c[0] + c[1]), ["GET/applications/@me", "POST/applications/9/commands", "PATCH/applications/@me"]); assert.equal(w.saved.public_key, pub); assert.equal(w.saved.setup_note, "ready"); ok("setup adds the command and the address");

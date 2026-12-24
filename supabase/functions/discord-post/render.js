@@ -17,8 +17,8 @@ export function render(kind, d, site) {
   if (!d) return null;
   if (kind === "notice") return { embeds: [{ title: String(d.title || "Brick Room").slice(0, 250), url: site, color: 0x3EE58C, description: String(d.text || "").slice(0, 1500), footer: { text: "Brick Room · brickroomhq.com", icon_url: `${site}/discord/logo.png` } }],
     components: [{ type: 1, components: [{ type: 2, style: 5, label: String(d.button || "Open Brick Room").slice(0, 80), url: site }] }] };
-  const full = d.format === "full", list = full ? [d.full] : [d.a, d.b, d.c, d.d], low = c(Math.min(...list));
-  const prices = full ? "**" + c(d.full) + "** a card" : ["A", "B", "C", "D"].map((l, i) => l + " **" + c(list[i]) + "**").join("  ·  "), store = ["🏪 Store", d.store ? txt(d.store, 100) : ""];
+  const full = d.format === "full", keys = { ab: "ab", abc: "abc", abck: "abck" }[d.format] || "abcd", list = full ? [d.full] : [...keys].map((l) => d[l]), low = c(Math.min(...list));
+  const prices = full ? "**" + c(d.full) + "** a card" : [...keys].map((l, i) => (l === "k" ? "Cleanup" : l.toUpperCase()) + " **" + c(list[i]) + "**").join("  ·  "), store = ["🏪 Store", d.store ? txt(d.store, 100) : ""];
   if (kind === "scheduled") return drop("🔥 " + d.name, "new-drop", `**${d.cards} cards** drop all at once, starting at **${low}**. Make your account now so you’re ready to claim.`,
     [["⏰ Opens", at(d.opens_at, "F") + "\n**" + at(d.opens_at, "R") + "**", 1], ["🃏 Cards", "**" + d.cards + "**"], ["💰 Prices", prices], store], "Get ready to claim");
   if (kind === "opened") return drop("🟢 " + d.name + " is live", "open-now", `**${d.cards} cards** are up for grabs, starting at **${low}**. Tap a card, claim it and build your Brick.`,

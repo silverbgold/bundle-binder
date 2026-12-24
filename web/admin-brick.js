@@ -37,7 +37,12 @@
   function colsFor(n) { return n <= 1 ? 1 : n <= 4 ? 2 : n <= 9 ? 3 : n <= 16 ? 4 : 5; }
   function stateOf(s) { var n = Date.now(); if (!s.published) return "draft"; if (s.status === "closed" || Date.parse(s.closes_at) <= n) return "closed"; if (Date.parse(s.opens_at) > n) return "upcoming"; return "open"; }
   var STATE = { draft: ["Draft", ""], upcoming: ["Scheduled", "acc"], open: ["Live", "ok"], closed: ["Closed", ""] };
-  function prices(s) { return s.format === "full" ? money(s.price_full_cents) + " each" : "A " + money(s.price_a_cents) + " · B " + money(s.price_b_cents) + " · C " + money(s.price_c_cents) + " · D " + money(s.price_d_cents); }
+  // claim styles. K is the cleanup; "split" is the old A/B/C/D style, kept for finished sales (its C was the cleanup)
+  var STYLES = [["full", "Full Price only"], ["ab", "A & B"], ["abc", "A, B & C"], ["abck", "A, B, C and CLEANUP"]];
+  function lettersOf(f) { return { full: ["F"], ab: ["A", "B"], abc: ["A", "B", "C"], abck: ["A", "B", "C", "K"] }[f] || ["A", "B", "C", "D"]; }
+  function lname(l) { return l === "F" ? "Full" : l === "K" ? "Cleanup" : l === "L" ? "leftover" : l; }
+  function lcents(s, l) { return s["price_" + (l === "F" ? "full" : l.toLowerCase()) + "_cents"]; }
+  function prices(s) { return s.format === "full" ? money(s.price_full_cents) + " each" : lettersOf(s.format).map(function (l) { return lname(l) + " " + money(lcents(s, l)); }).join(" · "); }
 
   /* ---------- data ---------- */
   async function loadSales() {
@@ -61,7 +66,7 @@
     if (K.view === "sale") return renderSale();
     var m = main(); if (!m) return;
     m.innerHTML = '<section class="panel bkp"><div class="row2"><h2>Stack sales</h2><button class="btn primary big" data-bk="create">+ Create stack sale</button></div>'
-      + '<p class="note">Name the sale, set when claims open and close (ET), the A–D prices and cards per board, then upload your scans. The site numbers the cards, builds the boards and opens them on time.</p>'
+      + '<p class="note">Name the sale, set when claims open and close (ET), the claim style and prices and cards per board, then upload your scans. The site numbers the cards, builds the boards and opens them on time.</p>'
       + (K.sales.length ? '<div class="bktable"><table><thead><tr><th>Sale</th><th>Status</th><th>Opens</th><th>Closes</th><th>Prices</th><th class="r">Cards</th><th class="r">Claimed</th><th></th></tr></thead><tbody>'
         + K.sales.map(function (s) { var st = STATE[stateOf(s)], x = K.stats[s.id] || {}; return '<tr><td><b>' + esc(s.name) + '</b>' + (s.seller_id ? '<br><small class="note">' + esc((K.sellers.find(function (z) { return z.id === s.seller_id; }) || {}).name || "") + '</small>' : '') + '</td><td><span class="chip ' + st[1] + '">' + st[0] + '</span></td><td>' + esc(etLabel(s.opens_at)) + '</td><td>' + esc(etLabel(s.closes_at)) + '</td><td class="note">' + prices(s) + '</td><td class="r">' + (x.cards_posted || 0) + '</td><td class="r">' + (x.cards_sold || 0) + '</td>'
           + '<td class="acts1"><button class="btn sm" data-bk="open-sale" data-id="' + s.id + '">Open</button><button class="btn sm ghost" data-bk="dup" data-id="' + s.id + '">Duplicate</button>' + (!s.published || stateOf(s) === "closed" ? '<button class="btn sm ghost danger" data-bk="del-sale" data-id="' + s.id + '">Remove</button>' : '') + '</td></tr>'; }).join("") + '</tbody></table></div>' : '<p class="empty">No stack sales yet. Tap “Create stack sale” to make the first one.</p>')
@@ -71,17 +76,18 @@
   /* ---------- create stack sale ---------- */
   function newWizard(from) {
     var saved = {}; try { saved = JSON.parse(localStorage.getItem("bk-sale-defaults") || "{}"); } catch (e) {}
-    var src = from || saved, t = defaultTimes();
+    var src = from || saved, t = defaultTimes(), old = src.format === "split";   // an old sale's D (one card) becomes C, and its C (cleanup) becomes Cleanup
     K.wiz = {
-      name: from ? from.name + " (copy)" : "", format: src.format || "split", seller_id: owner() ? (src.seller_id || "") : myStore().id, event_id: src.event_id || "",
-      a: src.price_a_cents != null ? src.price_a_cents : 200, b: src.price_b_cents != null ? src.price_b_cents : 100, c: src.price_c_cents != null ? src.price_c_cents : 50, d: src.price_d_cents != null ? src.price_d_cents : 50, full: src.price_full_cents != null ? src.price_full_cents : 1000,
+      name: from ? from.name + " (copy)" : "", format: src.format === "split" || !src.format ? "abck" : src.format, seller_id: owner() ? (src.seller_id || "") : myStore().id, event_id: src.event_id || "",
+      a: src.price_a_cents != null ? src.price_a_cents : 200, b: src.price_b_cents != null ? src.price_b_cents : 100, c: old ? src.price_d_cents : src.price_c_cents != null ? src.price_c_cents : 50, k: old ? Math.min(src.price_c_cents, cheaper(src.price_d_cents)) : src.price_k_cents != null ? src.price_k_cents : cheaper(src.price_c_cents != null ? src.price_c_cents : 50), full: src.price_full_cents != null ? src.price_full_cents : 1000,
       per: src.per_board || 9, opens: t.opens, closes: t.closes, publish: true, pairs: src.pairs != null ? src.pairs : true, files: [], items: [], busy: false, msg: "",
       layout: src.layout || "single", rows: src.rows || 3, cols: src.cols || 3, pages: []
     };
   }
+  function cheaper(c) { return Math.max(1, c > 10 ? Math.round(c * .6 / 5) * 5 : Math.round(c * .6)); }   // the suggested cleanup discount
   function preset(cents) {
-    var w = K.wiz; w.format = cents >= 1000 ? "full" : "split";
-    if (w.format === "full") w.full = cents; else { w.a = cents; w.b = Math.round(cents / 2); w.c = w.d = Math.max(5, Math.round(cents / 4 / 5) * 5); if (cents === 200) { w.b = 100; w.c = w.d = 50; } }
+    var w = K.wiz; w.format = cents >= 1000 ? "full" : w.format === "full" ? "abck" : w.format;
+    if (w.format === "full") w.full = cents; else { w.a = cents; w.b = Math.round(cents / 2); w.c = Math.max(5, Math.round(cents / 4 / 5) * 5); w.k = cheaper(w.c); }
     w.per = gridFor(cents);
   }
   function wizItems() {   // fronts and backs, paired in file order (scanner: file 1 front, file 2 back)
@@ -145,8 +151,8 @@
     m.innerHTML = '<section class="panel bkp"><div class="row2"><button class="btn ghost sm" data-bk="list">← Stack sales</button><h2>Create stack sale</h2></div>'
       + '<div class="wzgrid"><label class="field wide">Sale name<input data-wz="name" value="' + esc(w.name) + '" placeholder="e.g. $2 box · Friday drop" maxlength="80"></label>'
       + '<div class="wide presets"><span class="note">Quick set:</span>' + [[50, "50¢ box"], [100, "$1 box"], [200, "$2 box"], [500, "$5 box"], [1000, "$10+ singles"]].map(function (p) { return '<button class="btn sm" data-bk="preset" data-c="' + p[0] + '">' + p[1] + '</button>'; }).join("") + '</div>'
-      + '<label class="field">Claim style<select data-wz="format"><option value="split"' + (w.format === "split" ? ' selected' : '') + '>A / B / C / D split</option><option value="full"' + (w.format === "full" ? ' selected' : '') + '>Full price only</option></select></label>'
-      + (w.format === "split" ? pc("a", "A price") + pc("b", "B price") + pc("c", "C price (cleanup, each)") + pc("d", "D price") : pc("full", "Price per card"))
+      + '<label class="field">Claim style<select data-wz="format">' + STYLES.map(function (o) { return '<option value="' + o[0] + '"' + (w.format === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join("") + '</select></label>'
+      + (w.format === "full" ? pc("full", "Price per card") : lettersOf(w.format).map(function (l) { return pc(l.toLowerCase(), l === "K" ? "Cleanup price (each)" : l + " price"); }).join(""))
       + (w.layout === "page" ? '' : '<label class="field">Cards per board<select data-wz="per">' + [1, 4, 9, 16, 25].map(function (n) { return '<option value="' + n + '"' + (w.per === n ? ' selected' : '') + '>' + n + (n === 1 ? ' (one per board)' : ' (' + colsFor(n) + '×' + colsFor(n) + ')') + '</option>'; }).join("") + '</select></label>')
       + '<label class="field">Claims open (ET)<input type="datetime-local" data-wz="opens" value="' + esc(w.opens) + '"></label><label class="field">Claims close (ET)<input type="datetime-local" data-wz="closes" value="' + esc(w.closes) + '"></label>'
       + (owner() && K.sellers.length ? '<label class="field">Store<select data-wz="seller_id"><option value="">' + esc(houseName()) + ' (house store)</option>' + K.sellers.map(function (s) { return '<option value="' + s.id + '"' + (w.seller_id === s.id ? ' selected' : '') + '>' + esc(s.name) + '</option>'; }).join("") + '</select></label>' : '')
@@ -186,7 +192,7 @@
     if (!w.items.length) { toast("Add your card scans first."); return; }
     w.busy = true; w.msg = "Creating the sale…"; renderWizard();
     try {
-      var row = { name: w.name.trim(), format: w.format, price_a_cents: w.a, price_b_cents: w.b, price_c_cents: w.c, price_d_cents: w.d, price_full_cents: w.full, per_board: w.per, opens_at: opens, closes_at: closes, published: false, seller_id: (owner() ? w.seller_id : myStore().id) || null, event_id: w.event_id || null };
+      var row = { name: w.name.trim(), format: w.format, price_a_cents: w.a, price_b_cents: w.b, price_c_cents: w.c, price_k_cents: w.k, price_full_cents: w.full, per_board: w.per, opens_at: opens, closes_at: closes, published: false, seller_id: (owner() ? w.seller_id : myStore().id) || null, event_id: w.event_id || null };
       var rs = await sb.from("sales").insert(row).select().single(); if (rs.error) throw rs.error;
       var sale = rs.data, nb = Math.ceil(w.items.length / w.per), brows = [];
       for (var b = 1; b <= nb; b++) brows.push({ sale_id: sale.id, num: b });
@@ -205,7 +211,7 @@
       var cards = w.items.map(function (it, k) { return { sale_id: sale.id, board_id: boardId[Math.floor(k / w.per) + 1], spot: (k % w.per) + 1, num: k + 1, front_path: paths[k].front, back_path: paths[k].back }; });
       for (var i = 0; i < cards.length; i += 200) { var rc = await sb.from("sale_cards").insert(cards.slice(i, i + 200)); if (rc.error) throw rc.error; }
       if (w.publish) await sb.from("sales").update({ published: true }).eq("id", sale.id);
-      try { localStorage.setItem("bk-sale-defaults", JSON.stringify({ format: w.format, price_a_cents: w.a, price_b_cents: w.b, price_c_cents: w.c, price_d_cents: w.d, price_full_cents: w.full, per_board: w.per, seller_id: w.seller_id, pairs: w.pairs, layout: "single" })); } catch (e) {}
+      try { localStorage.setItem("bk-sale-defaults", JSON.stringify({ format: w.format, price_a_cents: w.a, price_b_cents: w.b, price_c_cents: w.c, price_k_cents: w.k, price_full_cents: w.full, per_board: w.per, seller_id: w.seller_id, pairs: w.pairs, layout: "single" })); } catch (e) {}
       toast((w.publish ? "Published " : "Saved ") + sale.name + ": " + cards.length + " card" + (cards.length === 1 ? "" : "s") + " on " + nb + " board" + (nb === 1 ? "" : "s") + ".");
       K.view = "sale"; K.saleId = sale.id; K.wiz = null; await loadSales(); await loadSaleDetail(); renderSale();
     } catch (e) { w.busy = false; w.msg = "Couldn’t save: " + (e.message || e); renderWizard(); }
@@ -217,7 +223,7 @@
     w.busy = true; w.msg = "Creating the sale…"; renderWizard();
     try {
       var per = Math.max.apply(null, pages.map(function (pg) { return pg.boxes.length; }));
-      var row = { name: w.name.trim(), format: w.format, price_a_cents: w.a, price_b_cents: w.b, price_c_cents: w.c, price_d_cents: w.d, price_full_cents: w.full, per_board: per, opens_at: opens, closes_at: closes, published: false, seller_id: (owner() ? w.seller_id : myStore().id) || null, event_id: w.event_id || null };
+      var row = { name: w.name.trim(), format: w.format, price_a_cents: w.a, price_b_cents: w.b, price_c_cents: w.c, price_k_cents: w.k, price_full_cents: w.full, per_board: per, opens_at: opens, closes_at: closes, published: false, seller_id: (owner() ? w.seller_id : myStore().id) || null, event_id: w.event_id || null };
       var rs = await sb.from("sales").insert(row).select().single(); if (rs.error) throw rs.error;
       var sale = rs.data, rb = await sb.from("boards").insert(pages.map(function (_, b) { return { sale_id: sale.id, num: b + 1 }; })).select(); if (rb.error) throw rb.error;
       var boardId = {}; (rb.data || []).forEach(function (x) { boardId[x.num] = x.id; });
@@ -230,7 +236,7 @@
       pages.forEach(function (pg, b) { pg.boxes.forEach(function (bx, k) { num++; cards.push({ sale_id: sale.id, board_id: boardId[b + 1], spot: k + 1, num: num, front_path: window.BBCrop.make(paths[b], bx, pg.W, pg.H), back_path: "" }); }); });
       for (var i = 0; i < cards.length; i += 200) { var rc = await sb.from("sale_cards").insert(cards.slice(i, i + 200)); if (rc.error) throw rc.error; }
       if (w.publish) await sb.from("sales").update({ published: true }).eq("id", sale.id);
-      try { localStorage.setItem("bk-sale-defaults", JSON.stringify({ format: w.format, price_a_cents: w.a, price_b_cents: w.b, price_c_cents: w.c, price_d_cents: w.d, price_full_cents: w.full, per_board: w.per, seller_id: w.seller_id, pairs: w.pairs, layout: "page", rows: w.rows, cols: w.cols })); } catch (e) {}
+      try { localStorage.setItem("bk-sale-defaults", JSON.stringify({ format: w.format, price_a_cents: w.a, price_b_cents: w.b, price_c_cents: w.c, price_k_cents: w.k, price_full_cents: w.full, per_board: w.per, seller_id: w.seller_id, pairs: w.pairs, layout: "page", rows: w.rows, cols: w.cols })); } catch (e) {}
       toast((w.publish ? "Published " : "Saved ") + sale.name + ": " + cards.length + " cards on " + pages.length + " board" + (pages.length === 1 ? "" : "s") + ".");
       K.view = "sale"; K.saleId = sale.id; K.wiz = null; await loadSales(); await loadSaleDetail(); renderSale();
     } catch (e) { w.busy = false; w.msg = "Couldn’t save: " + (e.message || e); renderWizard(); }
@@ -251,7 +257,7 @@
       + '<div id="saleedit"></div></section>'
       + '<div class="salemgr"><section class="panel bkp"><h3>Boards</h3>' + Object.keys(boards).sort(function (a, b) { return a - b; }).map(function (bn) {
         return '<div class="mboard"><div class="bpvh">Board ' + bn + '</div><div class="bpvg" style="--c:' + colsFor(per) + '">' + boards[bn].map(function (c) {
-          var lead = c.claims.find(function (k) { return k.leading; }), tag = c.status === "won" ? (c.win_letter + " " + (c.winner || "")) : c.status === "archive" ? "leftover" : c.status === "archive_sold" ? "sold (leftover)" : lead ? lead.letter + " @" + lead.handle : "open";
+          var lead = c.claims.find(function (k) { return k.leading; }), tag = c.status === "won" ? (lname(c.win_letter) + " " + (c.winner || "")) : c.status === "archive" ? "leftover" : c.status === "archive_sold" ? "sold (leftover)" : lead ? lname(lead.letter) + " @" + lead.handle : "open";
           return '<button class="mcell' + (K.pick === c.card_id ? ' on' : '') + (c.status === "won" || lead ? ' taken' : '') + '" data-bk="pick" data-id="' + c.card_id + '">' + (c.front ? window.BBCrop.html(c.front, X().imgUrl, "", "cover") : '') + '<i>' + c.num + '</i><em>' + esc(tag) + '</em></button>';
         }).join("") + '</div></div>';
       }).join("") + '</section><section class="panel bkp" id="cardpanel">' + cardPanelHTML(s) + '</section></div>';
@@ -262,14 +268,14 @@
     var st = stateOf(s);
     return '<div class="row2"><h3>Card #' + c.num + ' · board ' + c.post + '</h3><button class="btn ghost sm" data-bk="unpick">✕</button></div>'
       + '<div class="cpimgs">' + (c.front ? window.BBCrop.html(c.front, X().imgUrl, "front") : '') + (c.back ? window.BBCrop.html(c.back, X().imgUrl, "back") : '') + '</div>'
-      + '<p class="note">' + (c.status === "won" ? 'Won by <b>' + esc(c.winner) + '</b> with ' + esc(c.win_letter) + ' for ' + money(c.win_cents) : c.status === "archive" ? 'Leftover in the archive at ' + money(c.archive_cents) : c.status === "archive_sold" ? 'Sold from the archive to ' + esc(c.winner) : 'Open') + '</p>'
-      + '<h4>Claims</h4>' + (c.claims.length ? '<ol class="claimlist">' + c.claims.map(function (k) { return '<li class="' + (k.leading ? 'lead' : '') + '"><b>' + k.letter + '</b> @' + esc(k.handle) + (k.spot ? ' (' + esc(k.spot) + ')' : '') + ' <small>' + new Date(k.confirmed_at).toLocaleString() + ' · ' + esc(k.status) + (k.leading ? ' · leading' : '') + '</small></li>'; }).join("") + '</ol>' : '<p class="note">No claims.</p>')
+      + '<p class="note">' + (c.status === "won" ? 'Won by <b>' + esc(c.winner) + '</b> with ' + esc(lname(c.win_letter)) + ' for ' + money(c.win_cents) : c.status === "archive" ? 'Leftover in the archive at ' + money(c.archive_cents) : c.status === "archive_sold" ? 'Sold from the archive to ' + esc(c.winner) : 'Open') + '</p>'
+      + '<h4>Claims</h4>' + (c.claims.length ? '<ol class="claimlist">' + c.claims.map(function (k) { return '<li class="' + (k.leading ? 'lead' : '') + '"><b>' + lname(k.letter) + '</b> @' + esc(k.handle) + (k.spot ? ' (' + esc(k.spot) + ')' : '') + ' <small>' + new Date(k.confirmed_at).toLocaleString() + ' · ' + esc(k.status) + (k.leading ? ' · leading' : '') + '</small></li>'; }).join("") + '</ol>' : '<p class="note">No claims.</p>')
       + '<h4>Details</h4><div class="fields1"><label class="field">Title (what buyers search for)<input id="cp-title" value="' + esc(c.title) + '" placeholder="e.g. 1983 Topps Nolan Ryan"></label><label class="field">More details (player, year, set, card type)<input id="cp-details" value="' + esc(c.details) + '"></label><label class="field">Storage location (only you see this)<input id="cp-loc" value="' + esc(c.location) + '" placeholder="Box 1, Stack A, Tab 12"></label><button class="btn sm" data-bk="save-card">Save details</button></div>'
-      + (st === "closed" && (c.status === "archive") ? '<h4>Late claim</h4><p class="note">Add a claim by hand for this card (nobody won it).</p><div class="toolbar"><select id="lc-user"><option value="">Choose a buyer…</option>' + K.buyers.map(function (b) { return '<option value="' + b.user_id + '">' + esc((b.spot ? b.spot + " · " : "") + b.handle) + '</option>'; }).join("") + '</select><select id="lc-letter">' + (s.format === "full" ? '<option value="F">Full</option>' : ["A", "B", "C", "D"].map(function (l) { return '<option>' + l + '</option>'; }).join("")) + '</select><button class="btn sm primary" data-bk="late-claim">Add late claim</button></div>' : '');
+      + (st === "closed" && (c.status === "archive") ? '<h4>Late claim</h4><p class="note">Add a claim by hand for this card (nobody won it).</p><div class="toolbar"><select id="lc-user"><option value="">Choose a buyer…</option>' + K.buyers.map(function (b) { return '<option value="' + b.user_id + '">' + esc((b.spot ? b.spot + " · " : "") + b.handle) + '</option>'; }).join("") + '</select><select id="lc-letter">' + lettersOf(s.format).map(function (l) { return '<option value="' + l + '">' + lname(l) + '</option>'; }).join("") + '</select><button class="btn sm primary" data-bk="late-claim">Add late claim</button></div>' : '');
   }
   function editSaleHTML(s) {
     return '<div class="wzgrid editbox"><label class="field wide">Sale name<input id="es-name" value="' + esc(s.name) + '"></label>'
-      + (s.format === "split" ? ["a", "b", "c", "d"].map(function (l) { return '<label class="field">' + l.toUpperCase() + ' price<input id="es-' + l + '" value="' + dollars(s["price_" + l + "_cents"]) + '"></label>'; }).join("") : '<label class="field">Price per card<input id="es-full" value="' + dollars(s.price_full_cents) + '"></label>')
+      + (s.format !== "full" ? lettersOf(s.format).map(function (l) { return '<label class="field">' + lname(l) + ' price<input id="es-' + l.toLowerCase() + '" value="' + dollars(lcents(s, l)) + '"></label>'; }).join("") : '<label class="field">Price per card<input id="es-full" value="' + dollars(s.price_full_cents) + '"></label>')
       + '<label class="field">Claims open (ET)<input type="datetime-local" id="es-opens" value="' + isoToET(s.opens_at) + '"></label><label class="field">Claims close (ET)<input type="datetime-local" id="es-closes" value="' + isoToET(s.closes_at) + '"></label>'
       + '<div class="acts wide"><button class="btn ghost sm" data-bk="edit-cancel">Cancel</button><button class="btn sm primary" data-bk="edit-save">Save changes</button></div><p class="note wide">Changing a letter price affects new claims; claims already made keep the price they were made at.</p></div>';
   }
@@ -289,7 +295,7 @@
         if (cards[k].front) { try { var im = new Image(); im.crossOrigin = "anonymous"; im.src = X().imgUrl(cards[k].front); await im.decode(); var sr = window.BBCrop.srcRect(cards[k].front, im), sc = Math.min(cw / sr.w, ch / sr.h), iw = sr.w * sc, ih = sr.h * sc; x.drawImage(im, sr.x, sr.y, sr.w, sr.h, cx + (cw - iw) / 2, cy + (ch - ih) / 2, iw, ih); } catch (e) {} }
         x.fillStyle = "rgba(7,8,12,.85)"; x.fillRect(cx + 10, cy + 10, 70, 56); x.fillStyle = "#fff"; x.font = "bold 40px Arial"; x.textAlign = "center"; x.fillText(String(cards[k].num), cx + 45, cy + 52); x.textAlign = "left";
       }
-      x.fillStyle = "#9a9789"; x.font = "26px Arial"; x.fillText("Claim on " + location.host + " · A " + money(s.price_a_cents) + "  B " + money(s.price_b_cents) + "  C " + money(s.price_c_cents) + "  D " + money(s.price_d_cents), pad, cv.height - 28);
+      x.fillStyle = "#9a9789"; x.font = "26px Arial"; x.fillText("Claim on " + location.host + " · " + (s.format === "full" ? money(s.price_full_cents) + " a card" : lettersOf(s.format).map(function (l) { return lname(l) + " " + money(lcents(s, l)); }).join("  ")), pad, cv.height - 28);
       var blob = await new Promise(function (r) { cv.toBlob(r, "image/png"); }), a = document.createElement("a");
       a.href = URL.createObjectURL(blob); a.download = s.name.replace(/[^a-z0-9]+/gi, "-") + "-board-" + nums[i] + ".png"; document.body.appendChild(a); a.click(); a.remove();
       await new Promise(function (r) { setTimeout(r, 400); });
@@ -407,8 +413,8 @@
           + '<td><input type="checkbox" class="bvip"' + (b.is_vip ? ' checked' : '') + ' aria-label="Gold star VIP"></td><td class="r"><input class="blim" value="' + dollars(b.vip_limit_cents != null ? b.vip_limit_cents : def) + '" style="width:80px"' + (b.is_vip ? '' : ' disabled') + '></td><td class="r mono">' + (b.is_vip ? money(b.exposure_cents) : '—') + '</td><td class="r mono">' + money(b.unpaid_cents) + '</td><td class="r">' + b.paid_stacks + '</td><td><input type="checkbox" class="bblock"' + (b.blocked ? ' checked' : '') + ' aria-label="Blocked"></td></tr>'; }).join("") + '</tbody></table></div>' : '<p class="empty">No buyers yet.</p>')
       + '</section>'
       + '<section class="panel bkp"><h2>Import open stacks from X</h2><p class="note">Paste rows from your tracker: <b>x_handle, spot, total</b>, then optionally the cards as <b>label=price; label=price</b>. When that buyer signs in with X, their open stack and running total are waiting (no deposit).</p>'
-      + '<textarea id="imp" rows="5" style="width:100%" placeholder="brickfan, A1, 42.50, 1983 Topps Nolan Ryan=5; 1990 Upper Deck=2"></textarea><div class="acts"><span class="note">' + K.imports.length + ' imported · ' + K.imports.filter(function (i) { return i.linked_user; }).length + ' signed in</span><button class="btn primary" data-bk="import">Import rows</button></div>'
-      + (K.imports.length ? '<details><summary class="note">Show imported stacks</summary><div class="bktable"><table><thead><tr><th>X handle</th><th>Spot</th><th class="r">Total</th><th>Status</th></tr></thead><tbody>' + K.imports.map(function (i) { return '<tr><td>@' + esc(i.x_handle) + '</td><td class="mono">' + esc(i.spot) + '</td><td class="r mono">' + money(i.total_cents) + '</td><td>' + (i.linked_user ? '<span class="chip ok">Signed in</span>' : '<span class="chip">Waiting</span>') + '</td></tr>'; }).join("") + '</tbody></table></div></details>' : '')
+      + '<textarea id="imp" rows="5" style="width:100%" placeholder="brickfan, A1, 42.50, 1983 Topps Nolan Ryan=5; 1990 Upper Deck=2"></textarea><label class="autoread"><input type="checkbox" id="imp-paid" checked> These cards are already paid for (they count toward free shipping and are never invoiced)</label><div class="acts"><span class="note">' + K.imports.length + ' imported · ' + K.imports.filter(function (i) { return i.linked_user; }).length + ' signed in</span><button class="btn primary" data-bk="import">Import rows</button></div>'
+      + (K.imports.length ? '<details><summary class="note">Show imported stacks</summary><div class="bktable"><table><thead><tr><th>X handle</th><th>Spot</th><th class="r">Total</th><th>Paid ahead</th><th>Status</th></tr></thead><tbody>' + K.imports.map(function (i) { return '<tr><td>@' + esc(i.x_handle) + '</td><td class="mono">' + esc(i.spot) + '</td><td class="r mono">' + money(i.total_cents) + '</td><td>' + (i.paid ? 'Yes' : 'No') + '</td><td>' + (i.linked_user ? '<span class="chip ok">Signed in</span>' : '<span class="chip">Waiting</span>') + '</td></tr>'; }).join("") + '</tbody></table></div></details>' : '')
       + '</section>'
       + '<section class="panel bkp"><h2>Feedback (' + K.feedback.filter(function (f) { return !f.done; }).length + ' new)</h2>' + (K.feedback.length ? K.feedback.map(function (f) { return '<div class="fbrow' + (f.done ? ' done' : '') + '"><div><b>' + esc(f.handle || "buyer") + '</b> <small class="note">' + new Date(f.created_at).toLocaleString() + '</small>' + (f.topic ? ' <span class="chip">' + esc(f.topic) + '</span>' : '') + '<p>' + esc(f.message) + '</p></div><button class="btn sm" data-bk="fb-done" data-id="' + f.id + '">' + (f.done ? 'Reopen' : 'Done') + '</button></div>'; }).join("") : '<p class="note">No feedback yet.</p>') + '</section>';
   }
@@ -420,12 +426,12 @@
     sec.id = "bk-settings";
     var num = function (k, label, money_) { return '<label class="field">' + label + '<input data-bs="' + k + '"' + (money_ ? ' data-money="1"' : '') + ' value="' + (money_ ? dollars(s[k]) : esc(s[k])) + '"></label>'; };
     sec.innerHTML = '<section class="panel" style="display:flex;flex-direction:column;gap:12px;margin-bottom:16px"><h2>What buyers see</h2>'
-      + '<div class="modepick">' + [["brick", "Brick Builder", "Stack sales with A–D claims (Brick’s spec)."], ["bundles", "Bundle shop", "Buyers pick a bundle and fill it with cards."], ["both", "Let buyers choose", "The home page offers both."]].map(function (o) { return '<label class="modeopt' + (s.shop_mode === o[0] ? ' on' : '') + '"><input type="radio" name="shopmode" value="' + o[0] + '"' + (s.shop_mode === o[0] ? ' checked' : '') + '><b>' + o[1] + '</b><span class="note">' + o[2] + '</span></label>'; }).join("") + '</div></section>'
+      + '<div class="modepick">' + [["brick", "Brick Builder", "Stack sales with letter claims (Brick’s spec)."], ["bundles", "Bundle shop", "Buyers pick a bundle and fill it with cards."], ["both", "Let buyers choose", "The home page offers both."]].map(function (o) { return '<label class="modeopt' + (s.shop_mode === o[0] ? ' on' : '') + '"><input type="radio" name="shopmode" value="' + o[0] + '"' + (s.shop_mode === o[0] ? ' checked' : '') + '><b>' + o[1] + '</b><span class="note">' + o[2] + '</span></label>'; }).join("") + '</div></section>'
       + '<section class="panel" style="display:flex;flex-direction:column;gap:12px;margin-bottom:16px"><h2>Brick Builder rules</h2><div class="cols">'
       + '<label class="field">Site name<input data-bs="brick_name" value="' + esc(s.brick_name) + '"></label>' + num("deposit_cents", "Shipping deposit ($)", true) + num("free_ship_cents", "Free shipping at ($)", true) + num("pay_window_days", "Days to pay an invoice")
-      + num("vip_limit_cents", "Gold star VIP credit limit ($)", true) + num("vip_after_paid", "Paid stacks to earn VIP (0 = only by hand)") + num("countdown_seconds", "Claim countdown (seconds)") + num("spots_per_letter", "Stacking spots per letter (A1–A20…)")
+      + num("vip_limit_cents", "Gold star VIP credit limit ($)", true) + num("vip_after_paid", "Paid stacks to earn VIP (0 = only by hand)") + num("carry_days", "Days a non-VIP can carry a stack") + num("spots_per_letter", "Stacking spots per letter (A1–A20…)")
       + '<label class="field wide">Extra FAQ text<textarea data-bs="brick_faq" rows="3">' + esc(s.brick_faq || "") + '</textarea></label></div><p class="note">Payment handles (Venmo, Zelle, Cash App, PayPal) come from the Payment section below.</p></section>'
-      + '<section class="panel" style="display:flex;flex-direction:column;gap:12px;margin-bottom:16px"><h2>Sellers and events</h2><p class="note">For multi-seller events like Hobby’s Christmas: each seller gets their own boards, A–D prices, stacks, invoices and packing lists. Choose the seller and event when you create a stack sale.</p>'
+      + '<section class="panel" style="display:flex;flex-direction:column;gap:12px;margin-bottom:16px"><h2>Sellers and events</h2><p class="note">For multi-seller events like Hobby’s Christmas: each seller gets their own boards, prices, stacks, invoices and packing lists. Choose the seller and event when you create a stack sale.</p>'
       + '<div class="cols"><div><h3>Sellers</h3><ul class="plain">' + K.sellers.map(function (x) { return '<li>' + esc(x.name) + (x.handle ? ' <small class="note">@' + esc(x.handle) + '</small>' : '') + ' <button class="btn sm ghost" data-bk="del-seller" data-id="' + x.id + '">Remove</button></li>'; }).join("") + '</ul><div class="toolbar"><input id="ns-name" placeholder="Seller name"><input id="ns-handle" placeholder="X handle"><button class="btn sm" data-bk="add-seller">Add</button></div></div>'
       + '<div><h3>Events</h3><ul class="plain">' + K.events.map(function (x) { return '<li>' + esc(x.name) + ' <small class="note">' + esc(x.tag || "") + '</small> <button class="btn sm ghost" data-bk="del-event" data-id="' + x.id + '">Remove</button></li>'; }).join("") + '</ul><div class="toolbar"><input id="ne-name" placeholder="Event name"><input id="ne-tag" placeholder="#HMAS26"><button class="btn sm" data-bk="add-event">Add</button></div></div></div></section>';
     box.insertBefore(sec, box.firstChild);
@@ -468,7 +474,7 @@
     else if (a === "edit-cancel") { el("saleedit").innerHTML = ""; }
     else if (a === "edit-save") {
       var s0 = saleRow(), patch = { name: el("es-name").value.trim() || s0.name, opens_at: etToISO(el("es-opens").value), closes_at: etToISO(el("es-closes").value) };
-      if (s0.format === "split") ["a", "b", "c", "d"].forEach(function (l) { patch["price_" + l + "_cents"] = X().toCents(el("es-" + l).value); }); else patch.price_full_cents = X().toCents(el("es-full").value);
+      if (s0.format !== "full") lettersOf(s0.format).map(function (l) { return l.toLowerCase(); }).forEach(function (l) { patch["price_" + l + "_cents"] = X().toCents(el("es-" + l).value); }); else patch.price_full_cents = X().toCents(el("es-full").value);
       if (!patch.opens_at || !patch.closes_at || Date.parse(patch.closes_at) <= Date.parse(patch.opens_at)) { toast("Close must be after open."); return; }
       var ru = await sb.from("sales").update(patch).eq("id", K.saleId); if (ru.error) { toast(ru.error.message); return; } await loadSales(); renderSale(); toast("Saved.");
     }
@@ -510,7 +516,7 @@
       var rows = (el("imp").value || "").split(/\r?\n/).map(function (l) { return l.trim(); }).filter(Boolean).filter(function (l) { return !/^x_?handle/i.test(l); }).map(function (l) {
         var parts = l.split(/[,\t]/), h = (parts[0] || "").trim().replace(/^@/, "").toLowerCase(), spot = (parts[1] || "").trim().toUpperCase(), tot = Math.round(parseFloat((parts[2] || "0").replace(/[^0-9.]/g, "")) * 100) || 0;
         var cards = parts.slice(3).join(",").split(";").map(function (c) { var kv = c.split("="); return kv[0] && kv[0].trim() ? { label: kv[0].trim(), cents: Math.round(parseFloat((kv[1] || "0").replace(/[^0-9.]/g, "")) * 100) || 0 } : null; }).filter(Boolean);
-        return h ? { x_handle: h, spot: spot, total_cents: tot || cards.reduce(function (s, c) { return s + c.cents; }, 0), cards: cards } : null;
+        return h ? { x_handle: h, spot: spot, paid: !!(el("imp-paid") || {}).checked, total_cents: tot || cards.reduce(function (s, c) { return s + c.cents; }, 0), cards: cards } : null;
       }).filter(Boolean);
       if (!rows.length) { toast("Paste at least one row."); return; }
       var rim = await sb.from("imported_stacks").insert(rows); toast(rim.error ? rim.error.message : "Imported " + rows.length + " stacks."); await loadBuyers(); renderBuyers();

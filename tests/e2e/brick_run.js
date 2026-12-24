@@ -20,19 +20,20 @@ function setupDb() {
   psql(["-d", DB, "-f", path.join(H.ROOT, "supabase/stores.sql")]);
   psql(["-d", DB, "-f", path.join(H.ROOT, "supabase/seller_applications.sql")]);
   psql(["-d", DB, "-f", path.join(H.ROOT, "supabase/weekly_summary.sql")]);
+  for (const f of ["discord", "ask", "own_claims", "round2"]) psql(["-d", DB, "-f", path.join(H.ROOT, "supabase/" + f + ".sql")]);
   psql(["-d", DB], `
     grant usage on all sequences in schema public to anon, authenticated;
     insert into admins values ('${ADMIN}');
     update settings set shop_mode = 'brick', brick_name = 'Brick Builder', pay = '{"venmo":"brick-elite","cashapp":"brickelite","zelle":"brick@example.com","paypal":"paypal.me/brickelite"}';
-    insert into sales (id, name, format, per_board, opens_at, closes_at, published) values ('${SALE}', '$2 box · Friday', 'split', 9, now() - interval '1 hour', now() + interval '3 days', true);
+    insert into sales (id, name, format, per_board, opens_at, closes_at, published) values ('${SALE}', '$2 box · Friday', 'abck', 9, now() - interval '1 hour', now() + interval '3 days', true);
     insert into boards (id, sale_id, num) values ('b0a20000-0000-0000-0000-0000000000e1', '${SALE}', 1), ('b0a20000-0000-0000-0000-0000000000e2', '${SALE}', 2);
     insert into sale_cards (id, sale_id, board_id, spot, num, front_path, back_path, title)
       select ('c0000000-0000-0000-0000-0000000000' || lpad(n::text, 2, '0'))::uuid, '${SALE}',
              case when n <= 9 then 'b0a20000-0000-0000-0000-0000000000e1'::uuid else 'b0a20000-0000-0000-0000-0000000000e2'::uuid end,
              case when n <= 9 then n else n - 9 end, n, 'https://cards.test/f' || n || '.svg', 'https://cards.test/b' || n || '.svg', 'Test card ' || n
         from generate_series(1, 12) n;
-    insert into sales (name, opens_at, closes_at, published) values ('Sunday 50¢ drop', now() + interval '2 days', now() + interval '5 days', true);
-    insert into imported_stacks (x_handle, spot, cards, total_cents) values ('danx', 'B7', '[{"label": "1983 Topps Nolan Ryan", "cents": 500}]', 500);`);
+    insert into sales (name, format, opens_at, closes_at, published) values ('Sunday 50¢ drop', 'abck', now() + interval '2 days', now() + interval '5 days', true);
+    insert into imported_stacks (x_handle, spot, cards, total_cents, paid) values ('danx', 'B7', '[{"label": "1983 Topps Nolan Ryan", "cents": 500}]', 500, true);`);
 }
 function svg(n, back) {
   const hue = (n * 47) % 360;
@@ -51,6 +52,7 @@ async function signUp(page, email, handle) {
   await page.click('#authform button[type="submit"]');
   await page.waitForSelector(".bk-tabs");
 }
+async function Jx(browser, base, mock, tok) { const p = await buyer(browser, base, mock, { path: "/brick.html?stopalerts=" + tok }); await p.waitForFunction(() => /Alert emails are off/.test((document.getElementById("toast") || {}).textContent || "")); await p.context().close(); }
 const gotIt = (page) => page.waitForSelector(".gotit .gt", { timeout: 8000 }).then(() => true, () => false);
 
 (async () => {
@@ -65,7 +67,7 @@ const gotIt = (page) => page.waitForSelector(".gotit .gt", { timeout: 8000 }).th
   ok(!(await A.textContent("body")).includes("Continue with X") && (await A.$("#authform")) !== null, "landing asks buyers to sign in by email; Continue with X stays hidden until it's switched on");
   await signUp(A, "ann@example.com", "ann");
   ok((await q1("select handle, spot from profiles where email = 'ann@example.com'")).handle === "ann", "signing up makes Ann's profile");
-  ok((await A.locator(".bk-tabs button").allTextContents()).join("|").replace(/\s+/g, " ").trim() === "Upcoming|Open Stacks|Stores|My Stack|FAQ / Help|Account|Feedback", "seven tabs: Upcoming, Open Stacks, Stores, My Stack, FAQ / Help, Account, Feedback");
+  ok((await A.locator(".bk-tabs button").allTextContents()).join("|").replace(/\s+/g, " ").trim() === "Upcoming|Open Stacks|Stores|My Stack|Alerts|FAQ / Help|Account|Feedback", "eight tabs: Upcoming, Open Stacks, Stores, My Stack, Alerts, FAQ / Help, Account, Feedback");
   await A.click('[data-act="tab"][data-tab="upcoming"]');
   ok((await A.textContent("#main")).includes("Sunday 50¢ drop") && (await A.locator("#main [data-countdown]").count()) === 1, "Upcoming Releases shows the next drop with a countdown");
   await A.click('[data-act="tab"][data-tab="open"]');
@@ -74,21 +76,20 @@ const gotIt = (page) => page.waitForSelector(".gotit .gt", { timeout: 8000 }).th
   await A.click('.bthumb >> nth=0'); await A.waitForSelector(".zoom .ctile");
   ok((await A.locator(".zoom .ctile").count()) === 9, "a computer starts with the full 3×3 board");
   await A.click('.ctile[data-card="c0000000-0000-0000-0000-000000000003"] .cimg'); await A.waitForSelector(".mcard .lbtn");
-  ok((await A.locator(".mcard .lbtn").allTextContents()).map((t) => t.trim()).join("|") === "A$2.00|B$1.00|C$0.50|D$0.50", "tapping a card opens it bigger with A $2 / B $1 / C 50¢ / D 50¢ (no claim yet)");
-  ok((await q1("select count(*)::int n from claims")).n === 0, "a tap never claims by itself");
+  ok((await A.locator(".mcard .lbtn").allTextContents()).map((t) => t.trim()).join("|") === "A$2.00|B$1.00|C$0.50|Cleanup$0.15 eachAll 9 cards left on this board, up to $1.35", "tapping a card opens it bigger with A $2 / B $1 / C 50¢ / Cleanup 15¢ each, and how many cards the cleanup would cover");
+  ok((await q1("select count(*)::int n from claims")).n === 0, "opening a card doesn't claim it");
   await A.click('.mcard [data-act="flip"]');
   ok(await A.locator(".flipper.flipped").count() === 1, "Flip to back turns the card over");
   await A.click('.mcard [data-act="flip"]');
-  await A.click('.lbtn[data-l="C"]');
-  ok((await A.textContent(".confirm")).includes("cleanup") && (await A.textContent(".confirm")).includes("EVERY card on board 1"), "the confirm screen spells out what C means before confirming");
-  await A.click('[data-act="letter-back"]'); await A.click('.lbtn[data-l="B"]');
-  await A.waitForTimeout(450); await A.screenshot({ path: path.join(__dirname, "shot-brick-confirm.png") });
-  await A.click('.mcard [data-act="confirm"]');
-  await A.waitForSelector("#cdown .cdnum");
-  ok(/[123]/.test(await A.textContent("#cdown .cdnum")), "confirming starts the 3-2-1 countdown");
-  ok(await gotIt(A), "when it locks: YOU GOT IT!");
+  await A.evaluate(() => { const m = document.querySelector('.ctile[data-card="c0000000-0000-0000-0000-000000000003"] .cimg'); document.querySelector('.mcard [data-act="mclose"]').click(); m.click(); document.querySelector('.lbtn[data-l="B"]').click(); });
+  await A.waitForTimeout(400);
+  ok((await q1("select count(*)::int n from claims")).n === 0, "a double tap on a card doesn't claim the letter that lands under the finger");
+  await A.screenshot({ path: path.join(__dirname, "shot-brick-card.png") });
+  await A.click('.lbtn[data-l="B"]');
+  ok(await gotIt(A), "tapping a letter claims at once: YOU GOT IT!, with no confirm screen and no countdown");
+  ok((await A.locator(".confirm, #cdown, .mcard").count()) === 0, "nothing else to tap");
   await A.waitForTimeout(600);
-  ok((await A.textContent("#side .big")).includes("$1.00"), "Ann's running total shows $1.00 right away");
+  ok((await A.textContent("#side .big")) === "$0.00" && (await A.textContent("#side .pend")) === "Pending if these hold: $1.00", "a B isn't certain yet, so the total stays $0.00 with $1.00 pending under it");
   await A.screenshot({ path: path.join(__dirname, "shot-brick-board.png") });
 
   // Bob (phone): sees B @ann on card 3, tops it with A; Ann gets an outbid alert
@@ -99,36 +100,58 @@ const gotIt = (page) => page.waitForSelector(".gotit .gt", { timeout: 8000 }).th
   ok((await Bp.textContent('.ctile[data-card="c0000000-0000-0000-0000-000000000003"] .cstate')).includes("B @ann"), "card 3 shows the top letter and who holds it (B @ann)");
   await Bp.waitForTimeout(450); await Bp.screenshot({ path: path.join(__dirname, "shot-brick-phone.png") });
   await Bp.click('.ctile[data-card="c0000000-0000-0000-0000-000000000003"] .cimg'); await Bp.waitForSelector(".mcard .lbtn");
-  ok(await Bp.locator('.lbtn[data-l="B"]').isDisabled() && await Bp.locator('.lbtn[data-l="D"]').isDisabled() && !(await Bp.locator('.lbtn[data-l="A"]').isDisabled()), "only letters that can beat B are offered (A)");
-  await Bp.click('.lbtn[data-l="A"]'); await Bp.click('.mcard [data-act="confirm"]');
-  ok(await gotIt(Bp), "Bob's A locks: YOU GOT IT!");
+  await Bp.waitForTimeout(400);
+  ok(await Bp.locator('.lbtn[data-l="B"]').isDisabled() && await Bp.locator('.lbtn[data-l="C"]').isDisabled() && await Bp.locator('.lbtn[data-l="K"]').isDisabled() && !(await Bp.locator('.lbtn[data-l="A"]').isDisabled()), "only letters that can beat B are offered (A)");
+  await Bp.click('.lbtn[data-l="A"]');
+  ok(await gotIt(Bp), "Bob's A: YOU GOT IT!");
+  ok((await Bp.textContent("#topbar .tb-total")).includes("$2.00") && !(await Bp.textContent("#topbar")).includes("pending"), "an A counts in the total right away, because nobody can beat it");
   await A.waitForFunction(() => /Outbid!/.test((document.getElementById("toast") || {}).textContent || ""), null, { timeout: 12000 }).then(() => ok(true, "Ann gets an outbid alert"), () => ok(false, "Ann gets an outbid alert"));
-  ok((await A.textContent("#side")).includes("$0.00") && (await A.textContent("#side")).includes("Bumped"), "the bumped claim comes off Ann's running total");
+  ok((await A.textContent("#side .big")) === "$0.00" && (await A.locator("#side .pend").count()) === 0, "the bumped claim comes off Ann's running total");
   await A.click('[data-act="unzoom"]');
   await A.click('[data-act="tab"][data-tab="stack"]');
   ok((await A.textContent("#main")).includes("Taken by someone else (1)") && !(await A.textContent("#main")).includes("Raise") && (await A.locator("#main .crow.bumped").count()) === 1, "My Stack says the card is taken, with no Raise button, because nothing beats an A");
   const stackWith = async (rows) => { for (const [who, letter, cents] of rows) await pool.query("insert into claims (sale_id, board_id, card_id, user_id, letter, cents, confirmed_at, locks_at) select c.sale_id, c.board_id, c.id, p.user_id, $2, $3, clock_timestamp() - interval '9 seconds', now() - interval '6 seconds' from sale_cards c, profiles p where c.id = 'c0000000-0000-0000-0000-000000000006' and p.handle = $1", [who, letter, cents]); await A.waitForTimeout(6600); return A.textContent("#main"); };
-  const st1 = await stackWith([["ann", "D", 50], ["ann", "B", 100]]);
-  ok(!st1.includes("Bumped (") && st1.includes("Leading now (1)"), "raising your own claim from D to B shows it once, as leading");
+  const st1 = await stackWith([["ann", "C", 50], ["ann", "B", 100]]);
+  ok(!st1.includes("Bumped (") && st1.includes("Leading now (1)"), "raising your own claim from C to B shows it once, as leading");
   await pool.query("delete from claims where card_id = 'c0000000-0000-0000-0000-000000000006'");
-  const st2 = await stackWith([["ann", "D", 50], ["bob", "B", 100]]);
-  ok(st2.includes("Bumped (1)") && (await A.locator('#main .crow.bumped [data-act="goto"]:has-text("Raise")').count()) === 1, "a card topped with a B is still bumped, with a Raise button");
+  const st2 = await stackWith([["ann", "C", 50], ["bob", "B", 100]]);
+  ok(st2.includes("Bumped (1)") && (await A.locator('#main .crow.bumped [data-act="goto"]:has-text("Raise")').count()) === 1 && st2.includes("You still have a chance"), "a card topped with a B is bumped, says there's still a chance, and has a Raise button");
+  const stF = await stackWith([["ann", "A", 200]]);
+  ok(stF.includes("Full claim (1)") && !stF.includes("Bumped (") && (await A.textContent("#main .crow .chip.bad")) === "Full claim", "once raised to an A it leaves the Bumped list and shows as a Full claim, in red");
+  await pool.query("delete from claims where card_id = 'c0000000-0000-0000-0000-000000000006' and letter in ('A', 'B', 'C')");
   await pool.query("delete from claims where card_id = 'c0000000-0000-0000-0000-000000000006'");
-  const st3 = await stackWith([["ann", "C", 50]]);
-  const nC = +(/(\d+) cards still unclaimed/.exec(st3) || [])[1];
-  ok(nC > 1 && (await A.textContent(".stackhead .big")) === "$" + (nC * 0.5).toFixed(2), "the running total counts the C cleanup cards");
+  const st3 = await stackWith([["ann", "K", 15]]);
+  const nC = +(/(\d+) cards so far/.exec(st3) || [])[1];
+  ok(nC > 1 && (await A.textContent(".stackhead .pend")).includes("$" + (nC * 0.15).toFixed(2)), "the cleanup cards count as pending");
   await pool.query("delete from claims where card_id = 'c0000000-0000-0000-0000-000000000006'");
   await A.click('[data-act="tab"][data-tab="open"]'); await A.click('[data-act="sale"]'); await A.waitForSelector(".bthumb");
   await A.screenshot({ path: path.join(__dirname, "shot-letters.png") });
-  ok((await A.textContent(".lkey")).includes("Nobody can beat it") && (await A.locator(".lkey li").count()) === 4, "the sale page explains A, B, C and D");
-  ok((await A.locator(".bthumb >> nth=0").locator(".bl.l-A").count()) === 1 && (await A.locator(".st-taken").count()) === 1, "the board list shows the letter on each claimed card, and an A looks taken");
-  ok((await A.textContent(".bthumb >> nth=0")).includes("Seen ✓") && !(await A.textContent(".bthumb >> nth=1")).includes("Seen ✓"), "boards you opened are marked Seen");
+  ok((await A.textContent(".salehead .lkey")).includes("Nobody can beat it") && (await A.locator(".salehead .lkey li").count()) === 4 && (await A.textContent(".salehead .lkey")).includes("Cleanup 15¢ each"), "the sale page explains each letter next to its price");
+  ok((await A.locator(".bthumb >> nth=0").locator(".bl.t-full").count()) === 1 && (await A.locator(".st-taken").count()) === 1, "on the board list an A is blacked out with an X");
+  ok((await A.locator(".bthumb >> nth=0").locator(".eye").count()) === 1 && (await A.locator(".bthumb >> nth=1").locator(".eye").count()) === 0, "a board you opened gets the eye");
   await A.click('[data-act="unseen"][data-v="1"]');
-  ok((await A.locator(".bthumb").count()) === 1 && (await A.textContent(".bthumb")).includes("Board 2"), "Not seen yet leaves only the other board");
+  ok((await A.locator(".bthumb").count()) === 1 && (await A.textContent(".bthumb")).includes("Board 2"), "Not viewed yet leaves only the other board");
   await A.click('[data-act="unseen"][data-v="0"]');
+  await A.check('.bwrap >> nth=1 >> [data-done]');
+  ok((await A.locator(".bwrap.done").count()) === 1 && (await A.textContent('[data-act="unseen"][data-v="1"]')).includes("(0)") && (await A.locator(".zoom").count()) === 0, "Mark as viewed grays the board out without opening it");
+  await A.screenshot({ path: path.join(__dirname, "shot-viewed.png") });
+  await A.uncheck('.bwrap >> nth=1 >> [data-done]');
+  // borders: B orange, C green, cleanup purple, no claim plain; and the cleanup strip
+  await pool.query("insert into claims (sale_id, board_id, card_id, user_id, letter, cents, confirmed_at, locks_at) select c.sale_id, c.board_id, c.id, p.user_id, v.l, v.p, now() - interval '9 seconds', now() - interval '9 seconds' from (values (1, 'B', 100), (2, 'C', 50), (4, 'K', 15)) v(n, l, p) join sale_cards c on c.num = v.n and c.sale_id = $1 join profiles p on p.handle = 'bob'", [SALE]);
+  await A.waitForSelector(".bthumb .kstrip");
+  const look = await A.evaluate(() => [...document.querySelectorAll(".bthumb")[0].querySelectorAll(".bcell")].map((x) => (x.className.match(/\bt-(\w+)/) || ["", "plain"])[1] + (x.querySelector(".bl") ? x.querySelector(".bl").textContent : "")).join(","));
+  ok(look === "bB,cC,full✕,k,k,k,k,k,k" && (await A.locator(".bthumb >> nth=1").locator(".t-b,.t-c,.t-k,.t-full,.kstrip").count()) === 0, "B, C, X and cleanup each look different; an unclaimed board stays plain");
+  ok((await A.textContent(".bthumb .kstrip")) === "CLEANUP INITIATED", "the board list says CLEANUP INITIATED");
+  await A.click(".bthumb >> nth=0"); await A.waitForSelector(".zoom .kstrip");
+  const clear = await A.evaluate(() => { const k = document.querySelector(".zoom .lkey").getBoundingClientRect(), s = document.querySelector(".zoom .kstrip").getBoundingClientRect(); return [...document.querySelectorAll(".zoom .cimg")].every((c) => { const r = c.getBoundingClientRect(); return (r.right <= k.left || r.bottom <= k.top) && r.top >= s.bottom; }); });
+  ok(clear, "on an open board the letter key sits beside the cards and the strip above them, covering nothing");
+  await A.waitForTimeout(400); await A.screenshot({ path: path.join(__dirname, "shot-cleanup.png") });
+  await Bp.waitForSelector(".zoom .kstrip"); await Bp.waitForTimeout(500); await Bp.screenshot({ path: path.join(__dirname, "shot-cleanup-phone.png") });
+  await A.click('[data-act="unzoom"]');
+  await pool.query("delete from claims where card_id <> 'c0000000-0000-0000-0000-000000000003'"); await A.waitForSelector(".bthumb .kstrip", { state: "detached" });
   await A.screenshot({ path: path.join(__dirname, "shot-brick-stack.png"), fullPage: true });
 
-  // cancel during the countdown → nothing claimed
+  // swiping, and nothing to cancel
   await Bp.keyboard.press("ArrowRight"); await Bp.waitForTimeout(300);
   ok((await Bp.locator(".zoom .ctile").first().getAttribute("data-card")) === "c0000000-0000-0000-0000-000000000005", "swiping (or →) shows the next cards on the board");
   await Bp.click('.ctile[data-card="c0000000-0000-0000-0000-000000000005"] .cimg'); await Bp.waitForSelector(".mcard");
@@ -138,12 +161,10 @@ const gotIt = (page) => page.waitForSelector(".gotit .gt", { timeout: 8000 }).th
   await Bp.evaluate(() => { const m = document.querySelector(".mcard"), t = (type, x) => { const o = new Touch({ identifier: 1, target: m, clientX: x, clientY: 300 }); m.dispatchEvent(new TouchEvent(type, { bubbles: true, touches: type === "touchstart" ? [o] : [], changedTouches: [o] })); }; t("touchstart", 100); t("touchend", 250); });
   ok((await Bp.textContent(".mcard .row2 b")).includes("Card #5"), "and a swipe goes back");
   await Bp.keyboard.press("ArrowLeft"); await Bp.keyboard.press("ArrowLeft");
-  ok((await Bp.textContent(".mcard .row2 b")).includes("Card #3") && (await Bp.locator('.lbtn[data-l="C"]:not([disabled])').count()) === 0, "a cleanup can't be started from a card that already has an A");
+  ok((await Bp.textContent(".mcard .row2 b")).includes("Card #3") && (await Bp.locator('.lbtn[data-l="K"]:not([disabled])').count()) === 0, "a cleanup can't be started from a card that already has an A");
   await Bp.keyboard.press("ArrowRight"); await Bp.keyboard.press("ArrowRight");
-  await Bp.click('.lbtn[data-l="D"]'); await Bp.click('.mcard [data-act="confirm"]');
-  await Bp.waitForSelector('#cdown [data-act="cancel-claim"]'); await Bp.click('#cdown [data-act="cancel-claim"]');
-  await Bp.waitForTimeout(500);
-  ok((await q1("select status from claims where card_id = 'c0000000-0000-0000-0000-000000000005'")).status === "cancelled", "Cancel during the countdown undoes the claim");
+  ok((await Bp.textContent(".mcard .row2 b")).includes("Card #5"), "arrow keys move between cards too");
+  await Bp.click('.mcard [data-act="mclose"]');
 
   // the buyer registration link
   const Jn = await buyer(browser, base, mock, { path: "/join" });
@@ -172,6 +193,7 @@ const gotIt = (page) => page.waitForSelector(".gotit .gt", { timeout: 8000 }).th
   await D.goto(dUrl); await D.waitForSelector('[data-act="x-login"]');
   await D.click('[data-act="x-login"]'); await D.waitForSelector(".bk-tabs", { timeout: 10000 });
   await D.click('[data-act="tab"][data-tab="stack"]');
+  ok((await D.textContent(".paidahead")).includes("$5.00") && (await D.textContent(".paidahead")).includes("won’t be billed") && (await D.textContent(".stackinfo")).includes("You can carry this stack until"), "a paid-ahead X stack shows its balance, and how long the stack can be carried");
   ok((await D.textContent("#main")).includes("B7") && (await D.textContent("#main")).includes("1983 Topps Nolan Ryan") && (await D.textContent("#side .big")).includes("$5.00"), "Continue with X finds Dan's open X stack: spot B7, $5.00 running total");
   ok((await D.textContent("#main")).includes("No shipping deposit"), "imported X stacks skip the deposit");
 
@@ -179,7 +201,7 @@ const gotIt = (page) => page.waitForSelector(".gotit .gt", { timeout: 8000 }).th
   await D.click('[data-act="tab"][data-tab="feedback"]'); await D.fill("#fb", "Love the new site!"); await D.click('[data-act="feedback"]'); await D.waitForTimeout(500);
   ok((await q1("select handle, message from feedback")).message === "Love the new site!", "Feedback reaches Brick");
   ok((await D.locator("#fb2").count()) === 0, "the Feedback tab shows one box, not two");
-  for (const tb of ["upcoming", "open", "stores", "stack", "faq", "account"]) { await D.click('.bk-tabs [data-tab="' + tb + '"]'); if ((await D.locator("#fb2").count()) !== 1) ok(false, "feedback box at the end of " + tb); }
+  for (const tb of ["upcoming", "open", "stores", "stack", "alerts", "faq", "account"]) { await D.click('.bk-tabs [data-tab="' + tb + '"]'); if ((await D.locator("#fb2").count()) !== 1) ok(false, "feedback box at the end of " + tb); }
   await D.selectOption("#fb2-topic", "Payments"); await D.fill("#fb2", "Please add PayPal"); await D.click('.bk-tabs [data-tab="faq"]');
   ok((await D.inputValue("#fb2")) === "Please add PayPal", "the box at the end of the page keeps what you typed when you switch tabs");
   await D.click('[data-act="feedback"]'); await D.waitForFunction(() => document.getElementById("fb2").value === "");
@@ -206,6 +228,16 @@ const gotIt = (page) => page.waitForSelector(".gotit .gt", { timeout: 8000 }).th
   ok((await A.locator(".atile").count()) === 1, "searching the archive finds one card");
   await A.click('.atile [data-act="buy"][data-ship="0"]'); await A.waitForTimeout(800);
   ok((await q1("select status from sale_cards where num = 12")).status === "archive_sold", "Ann adds a leftover to her Brick");
+
+  // alerts: what happened shows on the site; emails are off until ticked
+  await A.click('.bk-tabs [data-tab="alerts"]'); await A.waitForSelector(".alertlist li");
+  ok((await A.textContent(".alertlist")).includes("You were outbid on card #3") && (await A.locator("[data-alert]").count()) === 4 && (await A.locator("[data-alert]:checked").count()) === 0, "the Alerts tab lists Ann's outbid and offers four email choices, all off");
+  await A.check('[data-alert="new_sale"]'); await A.check('[data-alert="claims"]'); await A.waitForTimeout(400);
+  ok(JSON.stringify((await q1("select prefs->'alerts' a from profiles where handle = 'ann'")).a) === JSON.stringify({ soon: false, claims: true, invoice: false, new_sale: true }), "ticked choices are saved");
+  await A.screenshot({ path: path.join(__dirname, "shot-alerts.png") });
+  const tok = (await q1("select alert_token t from profiles where handle = 'ann'")).t;
+  await Jx(browser, base, mock, tok); ok(JSON.stringify((await q1("select prefs->'alerts' a from profiles where handle = 'ann'")).a) === "{}", "the Stop these emails link works without signing in");
+  await A.click('.bk-tabs [data-tab="open"]');
 
   // invoices: Bob's arrives after the seller sends it
   await pool.query(`select set_config('request.jwt.claim.sub', '${ADMIN}', false); select admin_send_invoices(array(select id from invoices))`);
@@ -235,7 +267,10 @@ const gotIt = (page) => page.waitForSelector(".gotit .gt", { timeout: 8000 }).th
   await S.click('[data-bk="create"]'); await S.waitForSelector('[data-wz="name"]');
   await S.fill('[data-wz="name"]', "Seller test drop");
   await S.click('[data-bk="preset"][data-c="200"]');
-  ok((await S.inputValue('[data-wz="a"]')) === "2.00" && (await S.inputValue('[data-wz="b"]')) === "1.00" && (await S.inputValue('[data-wz="c"]')) === "0.50" && (await S.inputValue('[data-wz="per"]')) === "9", "the $2 box preset sets A $2 · B $1 · C/D 50¢ and a 3×3 board");
+  ok((await S.inputValue('[data-wz="a"]')) === "2.00" && (await S.inputValue('[data-wz="b"]')) === "1.00" && (await S.inputValue('[data-wz="c"]')) === "0.50" && (await S.inputValue('[data-wz="per"]')) === "9", "the $2 box preset sets A $2 · B $1 · C 50¢ and a 3×3 board");
+  ok((await S.locator('[data-wz="format"] option').allTextContents()).join("|") === "Full Price only|A & B|A, B & C|A, B, C and CLEANUP", "the claim style dropdown has the four options");
+  const boxes = async (f) => { await S.selectOption('[data-wz="format"]', f); return S.evaluate(() => ["full", "a", "b", "c", "k"].filter((x) => document.querySelector('[data-wz="' + x + '"]')).join("")); };
+  ok([await boxes("full"), await boxes("ab"), await boxes("abc"), await boxes("abck")].join("|") === "full|ab|abc|abck" && +(await S.inputValue('[data-wz="k"]')) < +(await S.inputValue('[data-wz="c"]')), "each style asks only for its own prices, and cleanup starts out cheaper than C");
   const openET = await S.evaluate(() => window.BBBrickAdmin._isoToET(new Date(Date.now() - 5 * 60000).toISOString()));
   await S.fill('[data-wz="opens"]', openET);
   await S.setInputFiles("#bk-files", scans);

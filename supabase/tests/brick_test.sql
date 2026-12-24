@@ -72,24 +72,21 @@ select pg_temp.as_user(:bob);
 select pg_temp.check((select my_bumped from brick_board('5a1e0000-0000-0000-0000-000000000001') where num = 2), 'Bob sees he was bumped on card 2');
 select pg_temp.check((select state from json_to_recordset((my_brick())->'claims') as x(state text, num int) where num = 2) = 'bumped', 'My Stack lists card 2 as bumped');
 select pg_temp.check((select lead_letter = 'A' and not lead_mine from json_to_recordset((my_brick())->'claims') as x(lead_letter text, lead_mine boolean, num int) where num = 2), 'and says an A holds it, not Bob''s own claim');
-select pg_temp.check((select being_claimed from brick_board('5a1e0000-0000-0000-0000-000000000001') where num = 2), 'others see "being claimed" during Ann''s countdown');
+select pg_temp.check((select not being_claimed from brick_board('5a1e0000-0000-0000-0000-000000000001') where num = 2), 'a claim locks right away: no countdown');
 
--- 4. the 3-2-1 undo, and the next in line
+-- 4. no undo, and the next in line
 select pg_temp.as_user(:bob); select claim_card(pg_temp.cid(3), 'D');
 select pg_temp.as_user(:cat);
-select cancel_claim(((select claim_card(pg_temp.cid(3), 'B'))->>'claim_id')::uuid);
-select pg_temp.check((select lead_letter from brick_board('5a1e0000-0000-0000-0000-000000000001') where num = 3) = 'D', 'after Cat cancels in the countdown, Bob''s D leads again');
 select claim_card(pg_temp.cid(3), 'B');
 select pg_temp.check((select lead_letter from brick_board('5a1e0000-0000-0000-0000-000000000001') where num = 3) = 'B', 'Cat''s B beats Bob''s D');
-reset role; update claims set locks_at = now() - interval '1 second' where card_id = pg_temp.cid(3) and letter = 'B' and status = 'active';
 select pg_temp.as_user(:cat);
 select pg_temp.expect_error(format($q$select cancel_claim('%s')$q$, (select id from claims where card_id = pg_temp.cid(3) and letter = 'B' and status = 'active')), 'locked');
 
 -- 5. C cleanup covers the board; only one C; D doesn't count once there's a C
 select pg_temp.as_user(:bob); select claim_card(pg_temp.cid(4), 'C');
 select pg_temp.as_user(:ann);
-select pg_temp.expect_error($q$select claim_card(pg_temp.cid(6), 'C')$q$, 'c_taken');
-select pg_temp.expect_error($q$select claim_card(pg_temp.cid(7), 'D')$q$, 'c_taken');
+select pg_temp.expect_error($q$select claim_card(pg_temp.cid(6), 'C')$q$, 'cleanup_taken');
+select pg_temp.expect_error($q$select claim_card(pg_temp.cid(7), 'D')$q$, 'cleanup_taken');
 select pg_temp.check((select lead_letter from brick_board('5a1e0000-0000-0000-0000-000000000001') where num = 8) = 'C', 'unclaimed cards on board 1 show Bob''s C cleanup');
 
 -- 6. D: first D on a card wins (board 2 has no C)
@@ -146,15 +143,15 @@ select pg_temp.expect_error(format($q$select claim_card('%s', 'F')$q$, pg_temp.c
 update profiles set vip_limit_cents = 20000 where user_id = :cat;
 select pg_temp.as_user(:cat); select claim_card(pg_temp.cid(104), 'F');      -- VIP: no need to pay between sales
 
--- 11. second sale: Ann passes $75 (deposit credited back), Cat (VIP) stays under $75 after two sales (pays $10 shipping)
+-- 11. second sale: Ann passes $75 (deposit credited back), Cat (VIP) stays under $75 and keeps stacking
 reset role;
 update claims set confirmed_at = confirmed_at - interval '1 minute', locks_at = locks_at - interval '1 minute';
 update sales set closes_at = now() - interval '1 second' where id = '5a1e0000-0000-0000-0000-000000000003';
 select close_due_sales();
 select pg_temp.check((select total_cents from invoices where user_id = :ann and sale_id = '5a1e0000-0000-0000-0000-000000000003') = 9000 - 1000
                  and (select credit_cents from invoices where user_id = :ann and sale_id = '5a1e0000-0000-0000-0000-000000000003') = 1000, 'Ann reached $75: $90 of cards, $10 deposit credited back');
-select pg_temp.check((select total_cents from invoices where user_id = :cat and sale_id = '5a1e0000-0000-0000-0000-000000000003') = 3000 + 1000, 'Cat (VIP) is under $75 after two sales: $30 + $10 shipping');
-select pg_temp.check((select status from stacks where user_id = :ann) = 'ready' and (select sales_done from stacks where user_id = :ann) = 2, 'after two sales Ann''s stack is ready to ship');
+select pg_temp.check((select total_cents from invoices where user_id = :cat and sale_id = '5a1e0000-0000-0000-0000-000000000003') = 3000, 'Cat (VIP) is under $75 after two sales: no shipping until the stack ships');
+select pg_temp.check((select status from stacks where user_id = :ann) = 'open' and (select sales_done from stacks where user_id = :ann) = 2, 'after two sales Ann''s stack stays open');
 
 -- 12. leftovers: Bob must pay first, then buys one into his stack
 select pg_temp.as_user(:bob);

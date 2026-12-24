@@ -106,21 +106,21 @@ Built from Brick's spec. Buyers build one **Brick** (their stack) at card prices
 **Database:** run `supabase/brick.sql` after `schema.sql` (safe to run again).
 
 **Buyers** (`web/brick.html`, `brick.js`): sign in with X or email → Upcoming Releases (countdowns), Open Stacks (board
-thumbnails → zoomed board → tap a card → Full / A / B / C / D with prices → plain-words confirm → 3-2-1 countdown with
-Cancel → "YOU GOT IT!"), My Stack (leading / bumped / won, running total, free-shipping bar, VIP credit, deposit, ship my
+thumbnails → zoomed board → tap a card → tap Full / A / B / C / Cleanup, which claims it right away → "YOU GOT IT!"), My Stack (leading / bumped / won, running total, free-shipping bar, VIP credit, deposit, ship my
 Brick, public or private), FAQ / Help, Account (address, payment methods, invoice delivery, invoices with Venmo / Cash App /
 Zelle buttons), Feedback, and Leftovers (searchable archive: add to my Brick or ship now). The running total is always on
 screen (sidebar on computers, top bar on phones). Boards refresh every 3 seconds; outbid alerts pop up on the page (and as a
 browser notification if allowed). Buyers pick 4 / 6 / 9 / 16 cards per screen; swipe between pages and boards; flip a card to
 see its back; optional quick claim buttons on big cards.
 
-**Rules (all enforced in the database):** A > B > C > D; same letter → earliest confirm (server time to the millisecond).
-C is a board-wide cleanup at the C price; D counts only if nobody claims C. Claims lock after the countdown and can be
-outbid until close. Sales close at their close time by themselves (11:59 PM ET on day 3 by default): winners are set,
+**Rules (all enforced in the database; `supabase/round2.sql` holds the current versions and runs last):** claim styles are
+Full, A & B, A B & C, or A B C and Cleanup. A > B > C > Cleanup; same letter → earliest claim. Cleanup (letter `K`) covers every
+card on the board without an A, B or C at close. Claims lock right away and can be outbid until close. The old `split` style
+(C = cleanup, D = one card) stays for finished sales. Sales close at their close time by themselves (11:59 PM ET on day 3 by default): winners are set,
 unclaimed cards go to the archive at the box price, and a draft invoice is made for every buyer: cards + $10 deposit (non-VIP,
-first invoice), deposit credited back at $75, VIP pays $10 shipping if still under $75 after two sales. Non-VIPs with an unpaid
+first invoice), deposit credited back at $75, a VIP stack that ships under $75 pays $10 shipping. Non-VIPs carry a stack for 90 days, VIPs with no limit. Non-VIPs with an unpaid
 invoice can't claim; VIPs can't go past their credit limit. Deposit, threshold, pay window, VIP limit, VIP-after-N-paid-stacks
-and countdown length are in Settings.
+and carry days are in Settings.
 
 **Seller** (dashboard tabs Stack sales · Stacks · Buyers): Create stack sale (name, open/close times in ET, A–D or full
 price, cards per board, folder / multi-file / phone upload, front-back pairing in scanner order with swap / reorder / remove,
@@ -162,6 +162,9 @@ Run `supabase/stores.sql` (after `seller_invites.sql`). Then:
   calls) and `DISCORD_OWNER_WEBHOOK` (applications, feedback, weekly summary). Test with
   `insert into discord_posts (kind) values ('test_drops'), ('test_owner');`; it posts within a minute.
 - **Sellers can't claim in their own sales.** Run `supabase/own_claims.sql` last. A store login is blocked in its own store's sales; an owner login in Brick Room's own sales.
+- **Buyer alerts.** Run `supabase/round2.sql` (after `own_claims.sql`) and deploy `supabase/functions/buyer-alerts` with
+  `--no-verify-jwt`. Alerts always show on the site; each buyer picks which are also emailed. At most 60 alert emails a day, so
+  sign-up emails keep their share of the Resend limit (`take_alert_emails()`).
 - **Atlas, the `/ask` command in Discord.** Run `supabase/ask.sql` (after `discord.sql`) and deploy `supabase/functions/discord-ask`
   with `--no-verify-jwt`. Save the Edge Function secrets `ANTHROPIC_API_KEY` and `DISCORD_BOT_TOKEN`, choose a model with
   `update ask_settings set model = '<model id>', setup_requested = true;`, then send a POST to the function with `?setup`.

@@ -1,4 +1,4 @@
-/* Brick Builder — stack sales with A–D claims. Every rule (who leads, totals, invoices) is decided by the database. */
+/* Brick Builder — stack sales with letter claims. Every rule (who leads, totals, invoices) is decided by the database. */
 (function () {
   "use strict";
   var cfg = window.BB_CONFIG || {};
@@ -10,7 +10,14 @@
   var LINK_ERR = X_FAIL ? "" : (/error_description=([^&]+)/.exec(location.hash + location.search) || [])[1];
   var sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseAnonKey);
   sb.auth.onAuthStateChange(function (ev) { if (ev === "PASSWORD_RECOVERY") { LINK = "recovery"; if (window.__bkReady) render(); } });
-  var LETTERS = ["A", "B", "C", "D"];
+  // claim styles: C is one card; K is the cleanup. "split" is the old style, kept for finished sales (its C was the cleanup, D one card)
+  var FORMATS = { full: ["F"], ab: ["A", "B"], abc: ["A", "B", "C"], abck: ["A", "B", "C", "K"], split: ["A", "B", "C", "D"] };
+  function lettersOf(s) { return FORMATS[s.format] || FORMATS.split; }
+  function isCleanup(s, l) { return l === "K" || (l === "C" && s.format === "split"); }
+  function lname(s, l) { return l === "F" ? "Full" : isCleanup(s, l) ? "Cleanup" : l; }
+  // how a claimed card looks: full (blacked out, X), b (orange), c (green), k (cleanup, purple)
+  function tier(s, l) { return !l ? "" : l === "A" || l === "F" || l === "L" ? "full" : l === "B" ? "b" : isCleanup(s, l) ? "k" : "c"; }
+  function mark(s, l) { var x = tier(s, l); return !x || x === "k" ? "" : '<em class="bl t-' + x + '">' + (x === "full" ? "✕" : x.toUpperCase()) + '</em>'; }
   var ERR = {
     not_signed_in: "Sign in to claim cards.",
     account_required: "Sign in or create a free account to claim cards.",
@@ -21,9 +28,9 @@
     not_available: "That card isn’t available anymore.",
     bad_letter: "That claim isn’t offered on this board.",
     already_leading: "You’re already leading on that one.",
-    c_taken: "Someone already has the C cleanup on this board.",
+    cleanup_taken: "Someone already has the cleanup on this board.",
+    cleanup_open_card: "That card already has a claim. Start the cleanup from a card nobody has claimed.",
     unpaid_invoice: "Pay your open invoice first, then you can claim in this sale (Account → Invoices).",
-    locked: "Too late to cancel: your claim locked.",
     empty: "Write something first."
   };
 
@@ -53,15 +60,22 @@
     if (d) return d + "d " + h + "h"; if (h) return h + "h " + String(m).padStart(2, "0") + "m"; return m + ":" + String(sec).padStart(2, "0");
   }
   function etTime(iso) { try { return new Date(iso).toLocaleString("en-US", { timeZone: "America/New_York", weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) + " ET"; } catch (e) { return new Date(iso).toLocaleString(); } }
+  var RANK = { F: 1, A: 1, B: 2, C: 3, D: 4, K: 5 };
   function isTop(l) { return l === "A" || l === "F"; }   // nothing beats these
   function isPhone() { return window.matchMedia("(max-width: 720px)").matches; }
   function letterPrice(s, l) { return l === "F" ? s.price_full_cents : s["price_" + l.toLowerCase() + "_cents"]; }
-  function letterMeaning(s, l, boardNum, num) {
-    if (l === "F") return "You claim card #" + num + " for " + money(s.price_full_cents) + ". First confirmed claim wins it.";
-    if (l === "A") return "A is the top claim: card #" + num + " for " + money(s.price_a_cents) + ". Nobody can beat an A.";
-    if (l === "B") return "B claims card #" + num + " for " + money(s.price_b_cents) + ". Someone can still beat it with an A until the board closes.";
-    if (l === "C") return "C is a cleanup claim: at close you get EVERY card on board " + boardNum + " that nobody claimed with A or B, at " + money(s.price_c_cents) + " each. That can be several cards.";
-    return "D claims just card #" + num + " for " + money(s.price_d_cents) + ", and only counts if nobody takes the C cleanup on this board. A, B or C beat it.";
+  function letterMeaning(s, l) {
+    if (l === "F") return "Yours. Nobody can beat it.";
+    if (l === "A") return "Top claim. Nobody can beat it.";
+    if (l === "B") return "Only an A beats it.";
+    if (isCleanup(s, l)) return "Every card left on the board without " + (s.format === "split" ? "an A or B" : "an A, B or C") + " when the sale closes.";
+    if (l === "C") return "One card. An A or B beats it.";
+    return "One card, if nobody takes the cleanup.";
+  }
+  // the letter key: sits beside the prices, never on top of the cards
+  function keyHTML(s, cls) {
+    return '<ul class="lkey ' + (cls || "") + '" aria-label="What the letters mean">' + lettersOf(s).map(function (l) {
+      return '<li class="t-' + tier(s, l) + '"><b>' + lname(s, l) + '</b> <span class="price">' + cents(letterPrice(s, l)) + (isCleanup(s, l) ? ' each' : '') + '</span><small>' + letterMeaning(s, l) + '</small></li>'; }).join("") + '</ul>';
   }
 
   /* ---------- state ---------- */
@@ -74,7 +88,7 @@
 
   /* ---------- data ---------- */
   async function loadSettings() {
-    var r = await sb.from("settings").select("shop_name,brick_name,pay,brick_faq,free_ship_cents,deposit_cents,countdown_seconds").eq("id", 1).single();
+    var r = await sb.from("settings").select("shop_name,brick_name,pay,brick_faq,free_ship_cents,deposit_cents,carry_days").eq("id", 1).single();
     B.settings = r.data || { brick_name: "Brick Room", pay: {} };
     document.title = B.settings.brick_name || "Brick Room";
   }
@@ -96,9 +110,11 @@
     var r = await sb.rpc("my_brick");
     if (!r.error && r.data) {
       var prev = B.brick; B.brick = r.data; B.profile = r.data.profile;
-      // raising your own claim isn't being bumped, and a C covers its whole board, so one card taken from it isn't either
-      B.brick.claims = (B.brick.claims || []).filter(function (k) { return k.letter === "C" || k.state !== "bumped" || !k.lead_mine; });
-      B.brick.claims.forEach(function (k) { if (k.letter === "C") k.state = "leading"; });
+      // a bumped claim leaves the list once you raise it; a cleanup covers its whole board, so losing one card isn't being bumped
+      var best = {};
+      B.brick.claims = (B.brick.claims || []).filter(function (k) { return k.cleanup || k.state !== "bumped" || !k.lead_mine; });
+      B.brick.claims.forEach(function (k) { if (k.cleanup) k.state = "leading"; else if (k.state === "bumped" && (!best[k.card_id] || RANK[k.letter] < RANK[best[k.card_id].letter])) best[k.card_id] = k; });
+      B.brick.claims = B.brick.claims.filter(function (k) { return k.cleanup || k.state !== "bumped" || best[k.card_id] === k; });   // one row per bumped card
       if (r.data.server_now) B.offset = Date.parse(r.data.server_now) - Date.now();
       detectOutbid(prev, B.brick);
     }
@@ -122,7 +138,7 @@
     var was = {}; (prev.claims || []).forEach(function (k) { was[k.id] = k.state; });
     (next.claims || []).forEach(function (k) {
       if (was[k.id] === "leading" && k.state === "bumped") {
-        var msg = "Outbid! Someone topped your " + k.letter + " on card #" + k.num + " (board " + k.post + "). " + (isTop(k.lead_letter) ? "They have the top claim, so it can’t be raised." : "Raise before it closes.");
+        var msg = "Outbid! Someone topped your " + k.letter + " on card #" + k.num + " (board " + k.post + "). " + (isTop(k.lead_letter) ? "They have the top claim, so it can’t be raised." : "You still have a chance: raise before it closes.");
         toast(msg, "alert"); buzz();
         try { if (window.Notification && Notification.permission === "granted" && document.hidden) new Notification("You got outbid", { body: msg }); } catch (e) {}
       }
@@ -131,31 +147,35 @@
   function buzz() { try { if (navigator.vibrate) navigator.vibrate([60, 40, 60]); } catch (e) {} }
 
   /* ---------- running total ---------- */
+  // confirmed = cards won plus A and full claims (nothing beats those); pending = claims someone can still beat
   function totals() {
-    var b = B.brick, out = { won: 0, leading: 0, cPending: 0, cCards: 0, count: 0, bumped: 0, stack: null };
+    var b = B.brick, out = { won: 0, full: 0, fullN: 0, pending: 0, pendN: 0, cCards: 0, cPending: 0, bumped: 0, confirmed: 0, stack: null };
     if (!b) return out;
     out.stack = (b.stacks || []).find(function (s) { return s.status === "open" || s.status === "ship_requested"; }) || null;
     if (out.stack) out.won = out.stack.won_cents;
     (b.claims || []).forEach(function (k) {
-      if (k.state !== "leading") { out.bumped++; return; }
-      if (k.letter === "C") { out.cPending += k.cents * k.c_cards; out.cCards += k.c_cards; } else { out.leading += k.cents; out.count++; }
+      if (k.state !== "leading") { if (!isTop(k.lead_letter)) out.bumped++; return; }
+      if (isTop(k.letter)) { out.full += k.cents; out.fullN++; }
+      else if (k.cleanup) { out.cPending += k.cents * k.c_cards; out.cCards += k.c_cards; } else { out.pending += k.cents; out.pendN++; }
     });
-    out.total = out.won + out.leading + out.cPending;
+    out.confirmed = out.won + out.full; out.pending += out.cPending;
     return out;
   }
+  function pendingLine(t) { return t.pending ? '<p class="pend">Pending if these hold: <b>' + money(t.pending) + '</b></p>' : ''; }
   function totalHTML(compact) {
     if (!B.session) return compact ? '<div class="tb-in"><b>Your Brick</b><button class="btn sm primary" data-act="tab" data-tab="account">Sign in</button></div>'
       : '<div class="side-in"><div class="eyebrow">Your Brick</div><p class="note">Sign in to start claiming. Your running total shows up here.</p><button class="btn primary" data-act="tab" data-tab="account">Sign in or create an account</button></div>';
-    var t = totals(), fs = (B.brick && B.brick.settings.free_ship_cents) || 7500, left = Math.max(0, fs - t.total), pct = Math.min(100, Math.round(t.total / fs * 100));
+    var t = totals(), fs = (B.brick && B.brick.settings.free_ship_cents) || 7500, left = Math.max(0, fs - t.confirmed), pct = Math.min(100, Math.round(t.confirmed / fs * 100));
     var vip = B.brick && B.brick.vip_limit_cents;
-    if (compact) return '<div class="tb-in"><span class="tb-total"><span class="eyebrow">Brick</span> <b class="price">' + money(t.total) + '</b></span>'
+    if (compact) return '<div class="tb-in"><span class="tb-total"><span class="eyebrow">Brick</span> <b class="price">' + money(t.confirmed) + '</b>' + (t.pending ? ' <small class="tb-pend">+' + money(t.pending) + ' pending</small>' : '') + '</span>'
       + '<span class="meter"><i style="width:' + pct + '%"></i></span><span class="tb-ship">' + (left ? money(left) + ' to free ship' : 'Free shipping ✓') + '</span></div>';
     return '<div class="side-in"><div class="row2"><div class="eyebrow">Your Brick' + (B.profile && B.profile.spot ? ' · spot ' + esc(B.profile.spot) : '') + '</div>' + (B.profile && B.profile.is_vip ? '<span class="vip">★ VIP</span>' : '') + '</div>'
-      + '<div class="big price">' + money(t.total) + '</div>'
+      + '<div class="big price">' + money(t.confirmed) + '</div>' + pendingLine(t)
       + '<div class="shipgoal"><p class="note">' + (left ? '<b>' + money(left) + '</b> away from free shipping' : '<b>Free shipping unlocked.</b>') + '</p>'
-      + '<div class="meter thin" role="progressbar" aria-label="Progress to free shipping" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + pct + '"><i style="width:' + pct + '%"></i></div><p class="goalends"><span>' + money(t.total) + '</span><span>' + money(fs) + '</span></p></div>'
-      + '<ul class="kv"><li><span>Leading on</span><b>' + t.count + ' card' + (t.count === 1 ? '' : 's') + ' · ' + money(t.leading) + '</b></li>'
-      + (t.cCards ? '<li><span>C cleanup so far</span><b>' + t.cCards + ' card' + (t.cCards === 1 ? '' : 's') + ' · ' + money(t.cPending) + '</b></li>' : '')
+      + '<div class="meter thin" role="progressbar" aria-label="Progress to free shipping" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + pct + '"><i style="width:' + pct + '%"></i></div><p class="goalends"><span>' + money(t.confirmed) + '</span><span>' + money(fs) + '</span></p></div>'
+      + '<ul class="kv">' + (t.fullN ? '<li><span>Full claims</span><b>' + t.fullN + ' card' + (t.fullN === 1 ? '' : 's') + ' · ' + money(t.full) + '</b></li>' : '')
+      + '<li><span>Leading on</span><b>' + t.pendN + ' card' + (t.pendN === 1 ? '' : 's') + ' · ' + money(t.pending - t.cPending) + '</b></li>'
+      + (t.cCards ? '<li><span>Cleanup so far</span><b>' + t.cCards + ' card' + (t.cCards === 1 ? '' : 's') + ' · ' + money(t.cPending) + '</b></li>' : '')
       + (t.won ? '<li><span>Already in your Brick</span><b>' + money(t.won) + '</b></li>' : '')
       + (t.bumped ? '<li class="bad"><span>Bumped</span><b>' + t.bumped + '</b></li>' : '')
       + (vip ? '<li><span>VIP credit</span><b>' + money(B.brick.exposure_cents) + ' / ' + money(vip) + '</b></li>' : '') + '</ul>'
@@ -163,7 +183,7 @@
   }
 
   /* ---------- page ---------- */
-  var TABS = [["upcoming", "Upcoming"], ["open", "Open Stacks"], ["stores", "Stores"], ["stack", "My Stack"], ["faq", "FAQ / Help"], ["account", "Account"], ["feedback", "Feedback"]];
+  var TABS = [["upcoming", "Upcoming"], ["open", "Open Stacks"], ["stores", "Stores"], ["stack", "My Stack"], ["alerts", "Alerts"], ["faq", "FAQ / Help"], ["account", "Account"], ["feedback", "Feedback"]];
   function render() {
     var s = B.settings || {};
     if (LINK === "recovery" && B.session) { app.innerHTML = newPassHTML(); return; }
@@ -172,13 +192,18 @@
     var lastCall = B.sales.filter(function (x) { return x.state === "open" && Date.parse(x.closes_at) - now() < 3600000; })[0];
     app.innerHTML = '<div class="topbar" id="topbar">' + totalHTML(true) + '</div>'
       + '<div class="wrap">' + (B.session && B.seller ? '<nav class="modeswitch" aria-label="Switch between buying and selling"><a href="brick.html" aria-current="page">Buying</a><a href="seller/">Selling</a></nav>' : '') + '<header class="top bk-top"><div><div class="eyebrow">BrickElite stack sales</div><h1>' + esc(s.brick_name || "Brick Room") + '</h1><p class="tagline">Build your Brick, one card at a time. Tap, claim and watch your total.</p></div>'
-      + '<nav class="tabs bk-tabs" aria-label="Sections">' + TABS.map(function (t) { return '<button data-act="tab" data-tab="' + t[0] + '" aria-pressed="' + (B.tab === t[0]) + '">' + t[1] + (t[0] === "stack" && totals().bumped ? ' <span class="dot"></span>' : '') + '</button>'; }).join("") + '</nav></header>'
+      + '<nav class="tabs bk-tabs" aria-label="Sections">' + TABS.map(function (t) { return '<button data-act="tab" data-tab="' + t[0] + '" aria-pressed="' + (B.tab === t[0]) + '">' + t[1] + ((t[0] === "stack" && totals().bumped) || (t[0] === "alerts" && B.brick && B.brick.alerts_unread) ? ' <span class="dot"></span>' : '') + '</button>'; }).join("") + '</nav></header>'
       + (lastCall ? '<div class="lastcall">⏰ Last call: <b>' + esc(lastCall.name) + '</b> closes in <b data-countdown="' + esc(lastCall.closes_at) + '">' + fmtLeft(Date.parse(lastCall.closes_at) - now()) + '</b></div>' : '')
       + '<div class="bk-layout"><main id="main" class="bk-main"></main><aside class="bk-side panel" id="side">' + totalHTML(false) + '</aside></div><div id="fbfoot"></div></div>'
       + '<div id="overlay"></div>';
     renderMain();
   }
-  function renderSide() { var el = document.getElementById("side"); if (el) el.innerHTML = totalHTML(false); var tb = document.getElementById("topbar"); if (tb) tb.innerHTML = totalHTML(true); }
+  function renderSide() { var el = document.getElementById("side"); if (el) el.innerHTML = totalHTML(false); var tb = document.getElementById("topbar"); if (tb) tb.innerHTML = totalHTML(true);
+    [["stack", totals().bumped], ["alerts", B.brick && B.brick.alerts_unread && B.tab !== "alerts"]].forEach(function (x) {
+      var n = document.querySelector('.bk-tabs [data-tab="' + x[0] + '"]'), d = n && n.querySelector(".dot"); if (!n) return;
+      if (x[1] && !d) n.insertAdjacentHTML("beforeend", ' <span class="dot"></span>'); else if (!x[1] && d) d.remove();
+    });
+  }
   // Redraw without blinking: skip it when nothing changed (countdowns tick on their own), and keep the photos already on screen.
   function paint(el, html) {
     var same = html.replace(/(data-countdown="[^"]*">)[^<]*/g, "$1");
@@ -199,11 +224,13 @@
     else if (B.tab === "open") el.innerHTML = openHTML();
     else if (B.tab === "stores") el.innerHTML = B.storeSlug ? storeHTML() : storesHTML();
     else if (B.tab === "stack") el.innerHTML = B.session ? stackHTML() : authHTML(false);
+    else if (B.tab === "alerts") el.innerHTML = B.session ? alertsHTML() : authHTML(false);
     else if (B.tab === "faq") el.innerHTML = faqHTML();
     else if (B.tab === "account") el.innerHTML = B.session ? accountHTML() : authHTML(false);
     else if (B.tab === "feedback") el.innerHTML = feedbackHTML();
     else if (B.tab === "archive") el.innerHTML = archiveHTML();
     if (B.tab === "archive") runArchive();
+    if (B.tab === "alerts" && B.session) loadAlerts();
   }
 
   /* ---------- sign in ---------- */
@@ -249,10 +276,9 @@
   }
 
   /* ---------- upcoming ---------- */
-  function priceLine(s) { return s.format === "full" ? cents(s.price_full_cents) + ' a card' : 'A ' + cents(s.price_a_cents) + ' · B ' + cents(s.price_b_cents) + ' · C ' + cents(s.price_c_cents) + ' · D ' + cents(s.price_d_cents); }
   function pricePills(s) {
-    return '<span class="pills">' + (s.format === "full" ? '<span class="pill"><b>' + cents(s.price_full_cents) + '</b> a card</span>'
-      : ["a", "b", "c", "d"].map(function (l) { return '<span class="pill">' + l.toUpperCase() + ' <b>' + cents(s["price_" + l + "_cents"]) + '</b></span>'; }).join("")) + '</span>';
+    return '<span class="pills">' + (s.format === "full" ? '<span class="pill t-full"><b>' + cents(s.price_full_cents) + '</b> a card</span>'
+      : lettersOf(s).map(function (l) { return '<span class="pill t-' + tier(s, l) + '" title="' + esc(letterMeaning(s, l)) + '">' + lname(s, l) + ' <b>' + cents(letterPrice(s, l)) + '</b></span>'; }).join("")) + '</span>';
   }
   function upcomingHTML() {
     var list = B.sales.filter(function (s) { return s.state === "upcoming"; }).sort(function (a, b) { return Date.parse(a.opens_at) - Date.parse(b.opens_at); });
@@ -304,53 +330,58 @@
     var v = B.view || (isPhone() ? (per >= 6 ? 4 : per) : per);
     return Math.min(per, viewOptions(per).indexOf(v) >= 0 ? v : per);
   }
+  // [state, words]; the look comes from tierOf (letter) and the state (yours, bumped)
   function cardState(c) {
-    if (c.status === "won" || c.status === "archive_sold") return c.lead_mine || (B.profile && c.winner_handle === B.profile.handle) ? ["mine", "YOURS · " + (c.win_letter || "")] : ["won", "Won · " + (c.win_letter || "") + " @" + (c.winner_handle || "")];
+    var s = B.sale, l = c.lead_letter;
+    if (c.status === "won" || c.status === "archive_sold") return c.lead_mine || (B.profile && c.winner_handle === B.profile.handle) ? ["mine", "Yours · " + (c.win_letter && c.win_letter !== "L" ? lname(s, c.win_letter) : "leftover")] : ["won", c.win_letter && c.win_letter !== "L" ? "Won · " + lname(s, c.win_letter) + " @" + (c.winner_handle || "") : "Sold"];
     if (c.status === "archive") return ["unsold", "Leftover"];
-    if (c.lead_mine && c.being_claimed) return ["locking", "Locking…"];
-    if (c.lead_mine) return ["mine", "YOURS · " + c.lead_letter];
-    if (c.my_bumped && !isTop(c.lead_letter)) return ["bumped", "Bumped · raise?"];
-    if (c.being_claimed) return ["claiming", "Being claimed…"];
-    if (isTop(c.lead_letter)) return ["taken", "Taken · " + (c.lead_letter === "F" ? "" : "A ") + "@" + (c.lead_handle || "")];
-    if (c.lead_letter) return ["led", c.lead_letter + " @" + (c.lead_handle || "")];
+    if (c.lead_mine) return ["mine", "Yours · " + lname(s, l)];
+    if (c.my_bumped && !isTop(l)) return ["bumped", "Bumped · you can still raise"];
+    if (isTop(l)) return ["taken", "Taken · @" + (c.lead_handle || "")];
+    if (l) return ["led", lname(s, l) + " @" + (c.lead_handle || "")];
     return ["open", "Open"];
   }
+  function heldBy(c) { return c.status === "open" ? c.lead_letter : c.status === "archive" ? "" : c.win_letter || ""; }
+  function cardClass(c) { var x = tier(B.sale, heldBy(c)); return "st-" + cardState(c)[0] + (x ? " t-" + x : ""); }
+  function marks(c) { var st = cardState(c)[0]; return mark(B.sale, heldBy(c)) + (st === "mine" ? '<em class="you">Yours</em>' : st === "bumped" ? '<em class="you out">Bumped</em>' : ''); }
+  function cleanupOn(b) { return !!(b.cards[0] && b.cards[0].board_c_handle); }
+  function cleanupStrip(b) { return cleanupOn(b) ? '<span class="kstrip">CLEANUP INITIATED' + (b.cards[0].board_c_mine ? ' · YOURS' : '') + '</span>' : ''; }
   function tileHTML(c, big) {
     var st = cardState(c), s = B.sale, open = s.state === "open";
     var quick = big && B.quick && open && B.session && st[0] !== "mine" && st[0] !== "taken";
-    return '<div class="ctile st-' + st[0] + '" data-card="' + c.card_id + '"><button class="cimg" data-act="card" data-id="' + c.card_id + '" aria-label="Card ' + c.num + ', ' + esc(st[1]) + '">'
+    return '<div class="ctile ' + cardClass(c) + '" data-card="' + c.card_id + '"><button class="cimg" data-act="card" data-id="' + c.card_id + '" aria-label="Card ' + c.num + ', ' + esc(st[1]) + '">'
       + (c.front ? pic(c.front, "", "cover") : '<span class="noimg">#' + c.num + '</span>')
-      + '<span class="cnum">' + c.num + '</span><span class="cstate">' + esc(st[1]) + '</span></button>'
-      + (quick ? '<div class="qbtns">' + (s.format === "full" ? ['F'] : LETTERS).map(function (l) { return '<button class="qb" data-act="pick" data-id="' + c.card_id + '" data-l="' + l + '"' + (allowed(c, l) ? '' : ' disabled') + '>' + (l === "F" ? "Full" : l) + '<small>' + cents(letterPrice(s, l)) + '</small></button>'; }).join("") + '</div>' : '')
+      + '<span class="cnum">' + c.num + '</span>' + mark(s, heldBy(c)) + '</button><span class="cstate">' + esc(st[1]) + '</span>'
+      + (quick ? '<div class="qbtns">' + lettersOf(s).map(function (l) { return '<button class="qb" data-act="pick" data-id="' + c.card_id + '" data-l="' + l + '"' + (allowed(c, l) ? '' : ' disabled') + '>' + (l === "K" ? "Clean" : lname(s, l)) + '<small>' + cents(letterPrice(s, l)) + '</small></button>'; }).join("") + '</div>' : '')
       + '</div>';
   }
   function saleHTML() {
     var s = B.sale, boards = B.boards;
     var h = '<div class="row2"><button class="btn ghost sm" data-act="back">← All sales</button>' + (s.state === "open" ? '<span class="cd inline"><span class="eyebrow">Closes in</span> <b data-countdown="' + esc(s.closes_at) + '">' + fmtLeft(Date.parse(s.closes_at) - now()) + '</b></span>' : '<span class="chip">Closed</span>') + '</div>'
-      + '<div class="salehead"><h2>' + esc(s.name) + '</h2>' + byStore(s) + '<p class="note">' + priceLine(s) + ' · ' + s.cards_posted + ' cards · closes ' + esc(etTime(s.closes_at)) + '</p></div>';
-    if (s.format !== "full") h += '<ul class="lkey" aria-label="What the letters mean">'
-      + [["A", "", "Top claim. Nobody can beat it."], ["B", "", "Beats C and D. Only an A beats it."], ["C", " each", "Cleanup: every card on the board without an A or B when the sale closes."], ["D", "", "Just this card, if nobody takes C on that board."]].map(function (x) { return '<li><em class="bl l-' + x[0] + '">' + x[0] + '</em><span><b>' + cents(letterPrice(s, x[0])) + x[1] + '</b> ' + x[2] + '</span></li>'; }).join("") + '</ul>';
+      + '<div class="salehead"><div><h2>' + esc(s.name) + '</h2>' + byStore(s) + '<p class="note">' + s.cards_posted + ' cards · close' + (s.state === "closed" ? 'd ' : 's ') + esc(etTime(s.closes_at)) + '</p></div>' + keyHTML(s) + '</div>';
     if (!boards.length) return h + '<p class="empty">' + (s.state === "upcoming" ? 'The cards appear when the sale opens.' : 'Loading boards…') + '</p>';
-    var seen = seenBoards(), left = boards.filter(function (b) { return !seen[b.id]; }).length;
-    h += '<div class="seenbar"><span class="seg" role="group" aria-label="Which boards to show"><button data-act="unseen" data-v="0" aria-pressed="' + !B.unseen + '">All boards</button><button data-act="unseen" data-v="1" aria-pressed="' + !!B.unseen + '">Not seen yet (' + left + ')</button></span></div>';
-    if (B.unseen && !left) h += '<p class="empty">You’ve looked at every board.</p>';
+    var seen = seenBoards(), done = doneBoards(), fresh = function (b) { return !seen[b.id] && !done[b.id]; }, left = boards.filter(fresh).length;
+    h += '<div class="seenbar"><span class="seg" role="group" aria-label="Which boards to show"><button data-act="unseen" data-v="0" aria-pressed="' + !B.unseen + '">All boards</button><button data-act="unseen" data-v="1" aria-pressed="' + !!B.unseen + '">Not viewed yet (' + left + ')</button></span></div>';
+    if (B.unseen && !left) h += '<p class="empty">You’ve viewed every board.</p>';
     h += '<div class="boardgrid">' + boards.map(function (b, i) {
-      if (B.unseen && seen[b.id]) return "";
-      var badge = function (x) { return x.lead_letter ? '<em class="bl l-' + x.lead_letter + '">' + (x.lead_letter === "F" ? "✕" : x.lead_letter) + '</em>' : ''; }, sn = seen[b.id] ? ' · <span class="seen">Seen ✓</span>' : '';
-      var c = cols(s.per_board), mine = b.cards.filter(function (x) { return cardState(x)[0] === "mine"; }).length, bumped = b.cards.filter(function (x) { return cardState(x)[0] === "bumped"; }).length;
-      if (b.photo) return '<button class="bthumb" data-act="board" data-i="' + i + '"><span class="bphoto" style="aspect-ratio:' + b.photo.r + '"><img src="' + esc(imgUrl(b.photo.src)) + '" alt="Board ' + b.num + ' photo" loading="lazy">'
-        + b.cards.map(function (x) { return '<span class="bspot st-' + cardState(x)[0] + '" style="' + spotStyle(x) + '"><i>' + x.num + '</i>' + badge(x) + '</span>'; }).join("") + '</span>'
-        + '<span class="blabel">Board ' + b.num + sn + (mine ? ' · <b class="okc">' + mine + ' yours</b>' : '') + (bumped ? ' · <b class="badc">' + bumped + ' bumped</b>' : '') + '</span></button>';
-      return '<button class="bthumb" data-act="board" data-i="' + i + '" style="--c:' + c + '"><span class="bgrid">' + b.cards.map(function (x) { var st = cardState(x)[0]; return '<span class="bcell st-' + st + '">' + (x.front ? pic(x.front, "", "cover") : '') + '<i>' + x.num + '</i>' + badge(x) + '</span>'; }).join("") + '</span>'
-        + '<span class="blabel">Board ' + b.num + sn + (mine ? ' · <b class="okc">' + mine + ' yours</b>' : '') + (bumped ? ' · <b class="badc">' + bumped + ' bumped</b>' : '') + '</span></button>';
+      if (B.unseen && !fresh(b)) return "";
+      var mine = b.cards.filter(function (x) { return cardState(x)[0] === "mine"; }).length, bumped = b.cards.filter(function (x) { return cardState(x)[0] === "bumped"; }).length;
+      return '<div class="bwrap' + (done[b.id] ? ' done' : '') + '"><button class="bthumb" data-act="board" data-i="' + i + '" style="--c:' + cols(s.per_board) + '">' + cleanupStrip(b)
+        + (b.photo ? '<span class="bphoto" style="aspect-ratio:' + b.photo.r + '"><img src="' + esc(imgUrl(b.photo.src)) + '" alt="Board ' + b.num + ' photo" loading="lazy">' + b.cards.map(function (x) { return '<span class="bspot ' + cardClass(x) + '" style="' + spotStyle(x) + '"><i>' + x.num + '</i>' + mark(s, heldBy(x)) + '</span>'; }).join("") + '</span>'
+          : '<span class="bgrid">' + b.cards.map(function (x) { return '<span class="bcell ' + cardClass(x) + '">' + (x.front ? pic(x.front, "", "cover") : '') + '<i>' + x.num + '</i>' + mark(s, heldBy(x)) + '</span>'; }).join("") + '</span>')
+        + '<span class="blabel">Board ' + b.num + (seen[b.id] ? ' <span class="eye" role="img" aria-label="You opened this board" title="You opened this board">' + EYE + '</span>' : '') + (mine ? ' · <b class="okc">' + mine + ' yours</b>' : '') + (bumped ? ' · <b class="badc">' + bumped + ' bumped</b>' : '') + '</span></button>'
+        + '<label class="viewed"><input type="checkbox" data-done="' + b.id + '"' + (done[b.id] ? ' checked' : '') + '> Mark as viewed</label></div>';
     }).join("") + '</div>';
     return h;
   }
+  var EYE = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M1.5 12S5.5 5 12 5s10.500 7 10.500 7-4 7-10.500 7S1.500 12 1.500 12z" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="3.200" fill="currentColor"/></svg>';
 
   // boards this visitor has opened, kept on their own device
-  function seenKey() { return "bk-seen-" + (B.sale ? B.sale.id : ""); }
-  function seenBoards() { var o = {}; (ls(seenKey()) || "").split(",").forEach(function (x) { if (x) o[x] = 1; }); return o; }
-  function markSeen(id) { var o = seenBoards(); if (!o[id]) { o[id] = 1; ls(seenKey(), Object.keys(o).join(",")); } }
+  function boardSet(kind) { var o = {}; (ls(kind + (B.sale ? B.sale.id : "")) || "").split(",").forEach(function (x) { if (x) o[x] = 1; }); return o; }
+  function seenBoards() { return boardSet("bk-seen-"); }
+  function markSeen(id) { var o = seenBoards(); if (!o[id]) { o[id] = 1; ls("bk-seen-" + B.sale.id, Object.keys(o).join(",")); } }
+  function doneBoards() { return boardSet("bk-done-"); }   // ticked "Mark as viewed"
+  function markDone(id, on) { var o = doneBoards(); if (on) o[id] = 1; else delete o[id]; ls("bk-done-" + B.sale.id, Object.keys(o).join(",")); }
 
   /* ---------- zoomed board ---------- */
   function openBoard(i, fromEl) {
@@ -367,13 +398,12 @@
     paint(ov, '<div class="zoom" role="dialog" aria-label="Board ' + b.num + '"><div class="zbar"><button class="btn ghost sm" data-act="unzoom" aria-label="Close board">✕</button><div class="ztitle"><b>Board ' + b.num + '</b> <span class="note">of ' + B.boards.length + (pages > 1 ? ' · cards ' + shown[0].spot + '–' + shown[shown.length - 1].spot + ' of ' + b.cards.length : '') + '</span></div>'
       + (b.photo ? '<span class="seg" role="group" aria-label="Board view"><button data-act="zmode" data-m="photo" aria-pressed="' + pm + '">Photo</button><button data-act="zmode" data-m="cards" aria-pressed="' + !pm + '">Cards</button></span>' : '')
       + (!pm && opts.length > 1 ? '<label class="vsel">Show <select id="viewsize">' + opts.map(function (v) { return '<option value="' + v + '"' + (v === vs ? ' selected' : '') + '>' + v + '</option>'; }).join("") + '</select></label>' : '')
-      + '</div><div class="zstage" id="zstage"><button class="znav prev" data-act="zprev" aria-label="Previous"' + (B.board === 0 && B.page === 0 ? ' disabled' : '') + '>‹</button>'
+      + '</div>' + cleanupStrip(b) + '<div class="zbody"><div class="zstage" id="zstage"><button class="znav prev" data-act="zprev" aria-label="Previous"' + (B.board === 0 && B.page === 0 ? ' disabled' : '') + '>‹</button>'
       + (pm ? '<div class="zphoto" style="--r:' + b.photo.r + '"><img src="' + esc(imgUrl(b.photo.src)) + '" alt="Board ' + b.num + ' photo" draggable="false">' + b.cards.map(function (x) {
-          var st = cardState(x);
-          return '<button class="zspot st-' + st[0] + '" data-act="card" data-id="' + x.card_id + '" style="' + spotStyle(x) + '" aria-label="Card ' + x.num + ', ' + esc(st[1]) + '"><span class="cnum">' + x.num + '</span>' + (st[0] !== "open" ? '<span class="cstate">' + esc(st[1]) + '</span>' : '') + '</button>';
+          return '<button class="zspot ' + cardClass(x) + '" data-act="card" data-id="' + x.card_id + '" style="' + spotStyle(x) + '" aria-label="Card ' + x.num + ', ' + esc(cardState(x)[1]) + '"><span class="cnum">' + x.num + '</span>' + marks(x) + '</button>';
         }).join("") + '</div>'
         : '<div class="zgrid' + (big ? ' big' : '') + '" style="--c:' + c + '">' + shown.map(function (x) { return tileHTML(x, big); }).join("") + '</div>')
-      + '<button class="znav next" data-act="znext" aria-label="Next"' + (B.board === B.boards.length - 1 && B.page === pages - 1 ? ' disabled' : '') + '>›</button></div>'
+      + '<button class="znav next" data-act="znext" aria-label="Next"' + (B.board === B.boards.length - 1 && B.page === pages - 1 ? ' disabled' : '') + '>›</button></div>' + keyHTML(s, "side") + '</div>'
       + (pages > 1 ? '<div class="dots">' + Array.from({ length: pages }, function (_, k) { return '<span class="' + (k === B.page ? 'on' : '') + '"></span>'; }).join("") + '</div>' : '')
       + '<p class="note zhint">' + (s.state === "open" ? (pm ? 'Tap a card on the photo to zoom in and claim it.' : 'Tap a card to claim it.') + ' Swipe for the next ' + (pages > 1 ? 'cards' : 'board') + '.' : 'This sale is closed.') + (big && s.state === "open" ? ' <label class="qtog"><input type="checkbox" id="quick"' + (B.quick ? ' checked' : '') + '> Quick claim buttons</label>' : '') + '</p></div>');
     document.body.classList.add("noscroll");
@@ -396,41 +426,39 @@
   function boardOf(c) { return B.boards.find(function (b) { return b.id === c.board_id; }); }
   function allowed(c, l) {
     // mirrors the server's rule so impossible letters are greyed out (the server still decides)
-    var s = B.sale, lead = c.lead_letter, rank = { F: 1, A: 1, B: 2, C: 3, D: 4 };
+    var s = B.sale, lead = c.lead_letter;
     if (s.state !== "open" || c.status !== "open") return false;
-    var abLead = lead && rank[lead] <= 2 ? lead : null;
-    if (l === "A" || l === "B" || l === "F") return !abLead || rank[l] < rank[abLead];
-    if (l === "C") return !c.board_c_handle && !abLead;   // start a cleanup from a card it would cover
-    return !lead;
+    if (isCleanup(s, l)) return !c.board_c_handle && (!lead || lead === "D");   // start a cleanup from a card it would cover
+    if (l === "D") return !lead;
+    return !lead || isCleanup(s, lead) || lead === "D" || RANK[l] < RANK[lead];
   }
-  function openCard(id, preset) {
+  // how many cards a cleanup on this board would get right now
+  function cleanupCount(b) { return b.cards.filter(function (x) { return x.status === "open" && (!x.lead_letter || x.lead_letter === "D" || isCleanup(B.sale, x.lead_letter)); }).length; }
+  function openCard(id) {
     var c = cardById(id); if (!c) return;
-    B.modal = { id: id, letter: preset || null, step: preset ? "confirm" : "pick" };
-    if (!B.session && B.sale.state === "open") { B.modal.step = "signin"; }
+    B.modal = { id: id, step: !B.session && B.sale.state === "open" ? "signin" : "pick", at: Date.now() };
     renderModal();
   }
   function renderModal() {
     var ov = document.getElementById("modal"); if (!ov) { ov = document.createElement("div"); ov.id = "modal"; document.body.appendChild(ov); }
     if (!B.modal) { ov.innerHTML = ""; return; }
     var c = cardById(B.modal.id), s = B.sale; if (!c) { B.modal = null; ov.innerHTML = ""; return; }
-    var st = cardState(c), b = boardOf(c), flipped = !!B.flip[c.card_id], letters = s.format === "full" ? ["F"] : LETTERS;
+    var st = cardState(c), b = boardOf(c), flipped = !!B.flip[c.card_id];
     var h = '<div class="mback" data-act="mclose"></div><div class="mcard" role="dialog" aria-label="Card ' + c.num + '"><button class="btn ghost sm mx" data-act="mclose" aria-label="Close">✕</button>'
       + '<div class="flipwrap"><div class="flipper' + (flipped ? ' flipped' : '') + '"><div class="face front">' + (c.front ? pic(c.front, "Card " + c.num + " front") : '<span class="noimg">#' + c.num + '</span>') + '</div>'
       + '<div class="face back">' + (c.back ? pic(c.back, "Card " + c.num + " back") : '<span class="noimg">No back photo</span>') + '</div></div><span class="cnum big">' + c.num + '</span>'
-      + (B.modal.step === "confirm" ? '' : '<button class="znav cprev" data-act="cprev" aria-label="Previous card"' + (B.cards[0] === c ? ' disabled' : '') + '>‹</button><button class="znav cnext" data-act="cnext" aria-label="Next card"' + (B.cards[B.cards.length - 1] === c ? ' disabled' : '') + '>›</button>') + '</div>'
+      + '<button class="znav cprev" data-act="cprev" aria-label="Previous card"' + (B.cards[0] === c ? ' disabled' : '') + '>‹</button><button class="znav cnext" data-act="cnext" aria-label="Next card"' + (B.cards[B.cards.length - 1] === c ? ' disabled' : '') + '>›</button></div>'
       + '<div class="minfo"><div class="row2"><b>Card #' + c.num + ' · board ' + b.num + '</b><button class="btn sm" data-act="flip">' + (flipped ? 'Show front' : 'Flip to back') + '</button></div>'
       + (c.title ? '<p class="note">' + esc(c.title) + '</p>' : '')
-      + '<p class="leadline st-' + st[0] + '">' + (c.lead_letter ? (c.lead_mine ? 'You’re leading with <b>' + c.lead_letter + '</b>' : 'Top claim: <b>' + c.lead_letter + '</b> by @' + esc(c.lead_handle || "") + (c.being_claimed ? ' (being claimed)' : '')) : 'No claims yet.') + (c.board_c_handle && c.lead_letter !== "C" ? ' · C cleanup on this board: @' + esc(c.board_c_handle) : '') + '</p>';
+      + '<p class="leadline st-' + st[0] + '">' + (c.lead_letter ? (c.lead_mine ? 'You’re leading with <b>' + lname(s, c.lead_letter) + '</b>' : 'Top claim: <b>' + lname(s, c.lead_letter) + '</b> by @' + esc(c.lead_handle || "")) : 'No claims yet.') + (st[0] === "bumped" ? ' You were bumped, but you still have a chance.' : '') + (c.board_c_handle && !isCleanup(s, c.lead_letter) ? ' · Cleanup on this board: @' + esc(c.board_c_handle) : '') + '</p>';
     if (B.modal.step === "signin") h += '<p class="note">Sign in to claim this card.</p><button class="btn primary big" data-act="tab" data-tab="account">Sign in or create an account</button>';
     else if (s.state !== "open") h += '<p class="note">' + (s.state === "closed" ? 'This sale has closed.' : 'This sale opens ' + esc(etTime(s.opens_at)) + '.') + '</p>';
     else if (B.modal.step === "pick" && st[0] === "taken") h += '<p class="note"><b>This card is taken.</b> Nobody can beat ' + (c.lead_letter === "F" ? 'a full claim' : 'an A') + '. Swipe or use the arrows to see the next card.</p>';
-    else if (B.modal.step === "pick") {
-      h += '<div class="letters">' + letters.map(function (l) { var ok = allowed(c, l); return '<button class="lbtn' + (ok ? '' : ' off') + '" data-act="letter" data-l="' + l + '"' + (ok ? '' : ' disabled') + '><b>' + (l === "F" ? "Full" : l) + '</b><span>' + money(letterPrice(s, l)) + '</span></button>'; }).join("") + '</div>'
-        + '<p class="note">Pick a claim. A tap never claims by itself: you’ll confirm on the next screen.</p>';
-    } else {
-      var l = B.modal.letter;
-      h += '<div class="confirm"><div class="cl"><span class="bigl">' + (l === "F" ? "Full" : l) + '</span><span class="price">' + money(letterPrice(s, l)) + (l === "C" ? ' each' : '') + '</span></div><p>' + esc(letterMeaning(s, l, b.num, c.num)) + '</p></div>'
-        + '<div class="acts"><button class="btn ghost" data-act="letter-back">Back</button><button class="btn primary big" data-act="confirm"' + (B.pending ? ' disabled' : '') + '>Confirm ' + (l === "F" ? "claim" : l) + '</button></div><p class="note">After you confirm, you get 3 seconds to cancel.</p>';
+    else {
+      h += '<div class="letters">' + lettersOf(s).map(function (l) {
+        var ok = allowed(c, l), k = isCleanup(s, l), n = k ? cleanupCount(b) : 0;
+        return '<button class="lbtn t-' + tier(s, l) + (k ? ' wide' : '') + (ok ? '' : ' off') + '" data-act="letter" data-l="' + l + '"' + (ok && !B.pending ? '' : ' disabled') + '><b>' + lname(s, l) + '</b><span>' + money(letterPrice(s, l)) + (k ? ' each' : '') + '</span>' + (ok && k ? '<small>All ' + n + ' cards left on this board, up to ' + money(n * letterPrice(s, l)) + '</small>' : '') + '</button>'; }).join("") + '</div>'
+        + '<p class="note">Tapping a letter claims the card right away, and it can’t be undone.</p>';
     }
     h += '</div>';
     var had = ov.querySelector(".mcard"), top = had ? had.scrollTop : 0;
@@ -439,52 +467,28 @@
     ov._card = c.card_id;
   }
   function cardStep(d) {
-    var n = B.cards[B.cards.findIndex(function (x) { return x.card_id === B.modal.id; }) + d]; if (!n || B.pending || B.modal.step === "confirm") return;
-    B.modal.id = n.card_id; B.modal.letter = null;
+    var n = B.cards[B.cards.findIndex(function (x) { return x.card_id === B.modal.id; }) + d]; if (!n || B.pending) return;
+    B.modal.id = n.card_id;
     var i = B.boards.findIndex(function (b) { return b.id === n.board_id; });
     B.board = i; B.page = photoMode(B.boards[i]) ? 0 : Math.floor(B.boards[i].cards.indexOf(n) / viewSize(B.sale.per_board));
     if (B.zoom) renderZoom();
     renderModal();
   }
-  async function confirmClaim() {
-    var m = B.modal; if (!m || B.pending) return;
-    var c = cardById(m.id), l = m.letter;
-    B.pending = { card: m.id, letter: l };
-    var r = await sb.rpc("claim_card", { p_card: m.id, p_letter: l });
-    if (r.error) { B.pending = null; toast(errText(r.error), "alert"); await refreshBoard(); renderModal(); return; }
-    var d = r.data; B.offset = Date.parse(d.server_now) - Date.now();
-    B.pending = { card: m.id, letter: l, claim: d.claim_id, locks: Date.parse(d.locks_at) };
-    B.modal = null; renderModal();
+  async function claim(id, l) {
+    if (B.pending) return;
+    if (!B.session) { openCard(id); return; }
+    B.pending = { card: id, letter: l }; if (B.modal) renderModal();
+    var r = await sb.rpc("claim_card", { p_card: id, p_letter: l }); B.pending = null;
+    if (r.error) { toast(errText(r.error), "alert"); await refreshBoard(); return; }
+    B.offset = Date.parse(r.data.server_now) - Date.now(); B.modal = null; renderModal();
     try { if (window.Notification && Notification.permission === "default") Notification.requestPermission(); } catch (e) {}
-    countdown(c);
-  }
-  function countdown(c) {
-    var ov = document.getElementById("cdown"); if (!ov) { ov = document.createElement("div"); ov.id = "cdown"; document.body.appendChild(ov); }
-    function draw() {
-      var p = B.pending; if (!p) { ov.innerHTML = ""; return; }
-      var left = p.locks - now(), n = Math.max(0, Math.ceil(left / 1000));
-      if (left <= 0) { ov.innerHTML = ""; land(c, p); return; }
-      ov.innerHTML = '<div class="cdbox"><div class="cdnum" key="' + n + '">' + n + '</div><p>Claiming card #' + c.num + ' with <b>' + (p.letter === "F" ? "Full" : p.letter) + '</b></p><button class="btn big" data-act="cancel-claim">Cancel</button></div>';
-      setTimeout(draw, Math.min(250, left));
-    }
-    draw();
-  }
-  async function cancelPending() {
-    var p = B.pending; if (!p || !p.claim) return;
-    var r = await sb.rpc("cancel_claim", { p_claim: p.claim });
-    B.pending = null; var ov = document.getElementById("cdown"); if (ov) ov.innerHTML = "";
-    if (r.error) toast(errText(r.error)); else toast("Claim cancelled.");
-    await refreshBoard();
-  }
-  async function land(c, p) {
-    B.pending = null;
     await Promise.all([refreshBoard(), loadMine()]);
-    var now2 = cardById(c.card_id);
-    if (now2 && now2.lead_mine) { win(now2); } else toast("Someone beat you to it. Try a higher letter.", "alert");
+    var c = cardById(id);
+    if (c && c.lead_mine) win(c); else toast("Someone just beat your claim. Try a higher letter.", "alert");
     renderSide();
   }
   function win(c) {
-    var ov = document.createElement("div"); ov.className = "gotit"; ov.innerHTML = '<div class="gt">YOU GOT IT!</div><div class="gtsub">Card #' + c.num + ' · ' + c.lead_letter + '</div>';
+    var ov = document.createElement("div"); ov.className = "gotit"; ov.innerHTML = '<div class="gt">YOU GOT IT!</div><div class="gtsub">Card #' + c.num + ' · ' + esc(lname(B.sale, c.lead_letter)) + '</div>';
     document.body.appendChild(ov); buzz();
     // the card slides into your Brick
     var tile = document.querySelector('.ctile[data-card="' + c.card_id + '"] img'), dest = document.querySelector(isPhone() ? "#topbar .tb-total" : "#side .big");
@@ -501,24 +505,31 @@
   function stackHTML() {
     var b = B.brick; if (!b) return '<p class="note">Loading…</p>';
     var t = totals(), st = t.stack, fs = b.settings.free_ship_cents, p = B.profile;
-    var leading = (b.claims || []).filter(function (k) { return k.state === "leading"; }), bumped = (b.claims || []).filter(function (k) { return k.state === "bumped"; });
-    var h = '<h2 class="sec">My Stack</h2><div class="stackhead panel"><div><div class="eyebrow">Stacking spot</div><div class="spot">' + esc(p.spot || "—") + '</div></div><div><div class="eyebrow">Running total</div><div class="big price">' + money(t.total) + '</div></div>'
-      + '<div class="grow"><div class="meter"><i style="width:' + Math.min(100, Math.round(t.total / fs * 100)) + '%"></i></div><p class="note">' + (t.total >= fs ? 'Free shipping unlocked.' : money(fs - t.total) + ' away from free shipping') + '</p></div>'
+    var all = b.claims || [], full = all.filter(function (k) { return k.state === "leading" && isTop(k.letter); }), leading = all.filter(function (k) { return k.state === "leading" && !isTop(k.letter); }), bumped = all.filter(function (k) { return k.state === "bumped"; });
+    var h = '<h2 class="sec">My Stack</h2><div class="stackhead panel"><div><div class="eyebrow">Stacking spot</div><div class="spot">' + esc(p.spot || "—") + '</div></div><div><div class="eyebrow">Stack total</div><div class="big price">' + money(t.confirmed) + '</div>' + pendingLine(t) + '</div>'
+      + '<div class="grow"><div class="meter"><i style="width:' + Math.min(100, Math.round(t.confirmed / fs * 100)) + '%"></i></div><p class="note">' + (t.confirmed >= fs ? 'Free shipping unlocked.' : money(fs - t.confirmed) + ' away from free shipping') + '</p></div>'
       + (b.vip_limit_cents ? '<div><div class="eyebrow">★ Gold star VIP credit</div><b>' + money(b.exposure_cents) + ' of ' + money(b.vip_limit_cents) + '</b></div>' : '') + '</div>';
     if (st) {
       h += '<div class="panel stackinfo"><div class="row2"><b>Stack ' + esc(st.code) + (st.seller_name ? ' · ' + esc(st.seller_name) : '') + '</b><span class="chip ' + (st.status === "ship_requested" ? "acc" : "ok") + '">' + ({ open: "Building", ship_requested: "Shipping requested", ready: "Ready to ship" }[st.status] || st.status) + '</span></div>'
-        + '<p class="note">' + depositNote(st, t.total, fs) + ' Sales in this stack: ' + st.sales_done + ' of 2.' + (st.imported ? ' Carried over from Brick’s X sales.' : '') + '</p>'
+        + '<p class="note">' + depositNote(st, t.confirmed, fs) + ' ' + carryNote(st, fs) + (st.imported ? ' Carried over from Brick’s X sales.' : '') + '</p>'
+        + (st.paid_ahead_cents ? '<p class="paidahead"><span class="chip ok">Paid ahead</span> <b>' + money(st.paid_ahead_cents) + '</b> from your earlier X sales. It counts toward free shipping and you won’t be billed for it again.</p>' : '')
         + (st.status === "open" && (st.won_cents > 0) ? '<button class="btn sm" data-act="ship" data-id="' + st.id + '">Ship my Brick now</button>' : '') + '</div>';
     }
+    (b.stacks || []).filter(function (x) { return x.status === "ready"; }).forEach(function (x) { h += '<div class="panel stackinfo"><div class="row2"><b>Stack ' + esc(x.code) + ' · ' + money(x.won_cents) + '</b><span class="chip acc">Ready to ship</span></div><p class="note">This stack reached its ' + b.settings.carry_days + ' days, so it’s ready to ship. New claims start a new stack.</p><button class="btn sm" data-act="ship" data-id="' + x.id + '">Ship it now</button></div>'; });
     var lost = bumped.filter(function (k) { return isTop(k.lead_letter); }); bumped = bumped.filter(function (k) { return !isTop(k.lead_letter); });
-    if (bumped.length) h += '<h3 class="sub bad">Bumped (' + bumped.length + ')</h3><div class="clist2">' + bumped.map(function (k) { return claimRow(k, true); }).join("") + '</div>';
+    if (bumped.length) h += '<h3 class="sub bad">Bumped (' + bumped.length + ')</h3><p class="note">You still have a chance at these cards. Raise before the sale closes.</p><div class="clist2">' + bumped.map(function (k) { return claimRow(k, true); }).join("") + '</div>';
     if (lost.length) h += '<h3 class="sub">Taken by someone else (' + lost.length + ')</h3><p class="note">Someone has the top claim, so these can’t be raised.</p><div class="clist2">' + lost.map(function (k) { return claimRow(k, true); }).join("") + '</div>';
-    h += '<h3 class="sub">Leading now (' + leading.length + ')</h3>' + (leading.length ? '<div class="clist2">' + leading.map(function (k) { return claimRow(k, false); }).join("") + '</div>' : '<p class="empty">No live claims. Head to Open Stacks to start building.</p>');
+    if (full.length) h += '<h3 class="sub">Full claim (' + full.length + ')</h3><p class="note">Nobody can beat these.</p><div class="clist2">' + full.map(function (k) { return claimRow(k, false); }).join("") + '</div>';
+    if (leading.length || !full.length) h += '<h3 class="sub">Leading now (' + leading.length + ')</h3>' + (leading.length ? '<div class="clist2">' + leading.map(function (k) { return claimRow(k, false); }).join("") + '</div>' : '<p class="empty">No live claims. Head to Open Stacks to start building.</p>');
     var won = st ? st.won : [], items = st ? st.items : [];
-    if (won.length || items.length) h += '<h3 class="sub">In your Brick (' + (won.length + items.length) + ')</h3><div class="clist2">' + won.map(function (w) { return '<div class="crow"><span class="thumb">' + (w.front ? pic(w.front, "", "cover") : '') + '</span><span class="grow"><b>#' + w.num + (w.title ? ' · ' + esc(w.title) : '') + '</b><small>' + esc(w.sale) + ' · board ' + w.post + '</small></span><span class="chip ok">' + (w.letter === "L" ? "Leftover" : "Won · " + esc(w.letter)) + '</span><span class="price">' + money(w.cents) + '</span></div>'; }).join("")
-      + items.map(function (i) { return '<div class="crow"><span class="thumb"></span><span class="grow"><b>' + esc(i.label) + '</b><small>From your X stack</small></span><span class="price">' + money(i.cents) + '</span></div>'; }).join("") + '</div>';
+    if (won.length || items.length) h += '<h3 class="sub">In your Brick (' + (won.length + items.length) + ')</h3><div class="clist2">' + won.map(function (w) { return '<div class="crow"><span class="thumb">' + (w.front ? pic(w.front, "", "cover") : '') + '</span><span class="grow"><b>#' + w.num + (w.title ? ' · ' + esc(w.title) : '') + '</b><small>' + esc(w.sale) + ' · board ' + w.post + '</small></span><span class="chip ok">' + (w.letter === "L" ? "Leftover" : w.letter === "K" ? "Won · Cleanup" : "Won · " + esc(w.letter)) + '</span><span class="price">' + money(w.cents) + '</span></div>'; }).join("")
+      + items.map(function (i) { return '<div class="crow"><span class="thumb"></span><span class="grow"><b>' + esc(i.label) + '</b><small>From your X stack' + (i.paid ? ' · paid ahead' : '') + '</small></span><span class="price">' + money(i.cents) + '</span></div>'; }).join("") + '</div>';
     h += '<div class="panel pubrow"><label class="autoread"><input type="checkbox" id="pubstack"' + (p.public_stack ? ' checked' : '') + '> Make my Brick public</label>' + (p.public_stack ? '<span class="note">Share: <a href="#u=' + encodeURIComponent(p.handle) + '">' + esc(location.origin + location.pathname) + '#u=' + esc(p.handle) + '</a></span>' : '<span class="note">Private: only you can see it.</span>') + '</div>';
     return h;
+  }
+  function carryNote(st, fs) {
+    if (!st.carry_until) return "As a gold star VIP you can carry this stack as long as you like.";
+    return "You can carry this stack until " + new Date(st.carry_until).toLocaleDateString("en-US", { timeZone: "America/New_York", month: "short", day: "numeric", year: "numeric" }) + " to reach " + money(fs) + " for free shipping.";
   }
   function depositNote(st, total, fs) {
     var d = money(st.deposit_cents || (B.brick.settings.deposit_cents));
@@ -530,8 +541,8 @@
   }
   function claimRow(k, bumped) {
     var cl = k.closes_at ? Date.parse(k.closes_at) - now() : 0, gone = bumped && isTop(k.lead_letter);
-    return '<div class="crow' + (bumped ? ' bumped' : '') + '"><span class="thumb">' + (k.front ? pic(k.front, "", "cover") : '') + '</span><span class="grow"><b>#' + k.num + ' · ' + (k.letter === "C" ? "C cleanup (board " + k.post + ")" : k.letter) + (k.title ? ' · ' + esc(k.title) : '') + '</b><small>' + esc(k.sale) + ' · board ' + k.post + ' · closes in ' + fmtLeft(cl) + (k.letter === "C" ? ' · ' + k.c_cards + ' card' + (k.c_cards === 1 ? '' : 's') + ' still unclaimed' : '') + '</small></span>'
-      + '<span class="chip ' + (bumped ? 'bad' : 'ok') + '">' + (gone ? 'Taken' : bumped ? 'Bumped' : 'Leading') + '</span><span class="price">' + money(k.letter === "C" ? k.cents * k.c_cards : k.cents) + '</span>'
+    return '<div class="crow' + (bumped ? ' bumped' : '') + '"><span class="thumb">' + (k.front ? pic(k.front, "", "cover") : '') + '</span><span class="grow"><b>#' + k.num + ' · ' + (k.cleanup ? "Cleanup (board " + k.post + ")" : k.letter === "F" ? "Full" : k.letter) + (k.title ? ' · ' + esc(k.title) : '') + '</b><small>' + esc(k.sale) + ' · board ' + k.post + ' · closes in ' + fmtLeft(cl) + (k.cleanup ? ' · ' + k.c_cards + ' card' + (k.c_cards === 1 ? '' : 's') + ' so far' : '') + '</small></span>'
+      + '<span class="chip ' + (gone ? '' : bumped ? 'warn' : isTop(k.letter) ? 'bad' : 'ok') + '">' + (gone ? 'Taken' : bumped ? 'Bumped' : isTop(k.letter) ? 'Full claim' : 'Leading') + '</span><span class="price">' + money(k.cleanup ? k.cents * k.c_cards : k.cents) + '</span>'
       + (bumped && !gone ? '<button class="btn sm primary" data-act="goto" data-sale="' + k.sale_id + '" data-card="' + k.card_id + '">Raise</button>' : '<button class="btn sm ghost" data-act="goto" data-sale="' + k.sale_id + '" data-card="' + k.card_id + '">View</button>') + '</div>';
   }
 
@@ -592,7 +603,7 @@
   function invoiceHTML(i) {
     var st = { sent: ["Unpaid", "bad"], paid: ["Paid", "ok"], void: ["Void", ""] }[i.status] || [i.status, ""], code = (B.profile && B.profile.spot) || "";
     return '<details class="inv"><summary><b>' + esc(i.number) + '</b> <span class="chip ' + st[1] + '">' + st[0] + '</span> <span class="price">' + money(i.total_cents) + '</span> <span class="note">' + new Date(i.created_at).toLocaleDateString() + (i.status === "sent" && i.due_at ? ' · due ' + new Date(i.due_at).toLocaleDateString() : '') + '</span></summary>'
-      + '<table class="itab"><tbody>' + (i.cards || []).map(function (c) { return '<tr><td>' + (c.post ? 'Board ' + c.post + ' #' + c.num + ' · ' + esc(c.letter || "") : esc(c.title || "")) + (c.sale ? '<small> ' + esc(c.sale) + '</small>' : '') + '</td><td class="r">' + money(c.cents) + '</td></tr>'; }).join("")
+      + '<table class="itab"><tbody>' + (i.cards || []).map(function (c) { return '<tr><td>' + (c.post ? 'Board ' + c.post + ' #' + c.num + ' · ' + esc(c.letter === "K" ? "Cleanup" : c.letter === "L" ? "Leftover" : c.letter || "") : esc(c.title || "")) + (c.sale ? '<small> ' + esc(c.sale) + '</small>' : '') + '</td><td class="r">' + money(c.cents) + '</td></tr>'; }).join("")
       + '<tr class="sumr"><td>Cards</td><td class="r">' + money(i.cards_cents) + '</td></tr>' + (i.deposit_cents ? '<tr><td>Shipping & handling deposit</td><td class="r">' + money(i.deposit_cents) + '</td></tr>' : '')
       + (i.credit_cents ? '<tr><td>Deposit credited back (you reached free shipping)</td><td class="r">−' + money(i.credit_cents) + '</td></tr>' : '') + (i.shipping_cents ? '<tr><td>Shipping</td><td class="r">' + money(i.shipping_cents) + '</td></tr>' : '')
       + (i.adjust_cents ? '<tr><td>Adjustment</td><td class="r">' + money(i.adjust_cents) + '</td></tr>' : '') + '<tr class="tot"><td>Total</td><td class="r">' + money(i.total_cents) + '</td></tr></tbody></table>'
@@ -611,20 +622,46 @@
       + '<h3>How you pay</h3><div class="cols3"><label class="field">Venmo<input id="pm-venmo" value="' + esc(pm.venmo || "") + '"></label><label class="field">Zelle<input id="pm-zelle" value="' + esc(pm.zelle || "") + '"></label><label class="field">Cash App<input id="pm-cashapp" value="' + esc(pm.cashapp || "") + '"></label><label class="field">PayPal<input id="pm-paypal" value="' + esc(pm.paypal || "") + '"></label></div>'
       + '<div class="acts"><button class="btn primary" data-act="save-profile">Save</button><button class="btn ghost" data-act="signout">Sign out</button></div></div></section>'
       + '<section class="panel"><h3>Invoices</h3>' + (invs.length ? invs.map(invoiceHTML).join("") : '<p class="note">No invoices yet. You get one after every sale.</p>') + '</section>'
-      + '<section class="panel"><h3>Alerts</h3><p class="note">Get a pop-up when you’re outbid or a sale is closing, while this page is open.</p><button class="btn sm" data-act="notify">' + (window.Notification && Notification.permission === "granted" ? 'Alerts are on ✓' : 'Turn on alerts') + '</button></section></div>';
+      + '<section class="panel"><h3>Alerts</h3><p class="note">Choose what we email you about.</p><button class="btn sm" data-act="tab" data-tab="alerts">Open Alerts</button></section></div>';
+  }
+
+  /* ---------- alerts ---------- */
+  var ALERTS = [["new_sale", "A new stack sale is posted"], ["soon", "A sale is an hour from opening"], ["invoice", "An invoice is ready"], ["claims", "I win cards or get outbid"]];
+  function alertsHTML() {
+    var w = (B.profile && B.profile.prefs && B.profile.prefs.alerts) || {}, list = B.alerts;
+    return '<h2 class="sec">Alerts</h2><div class="acct"><section class="panel"><h3>Email me when</h3><div class="alertopts">'
+      + ALERTS.map(function (x) { return '<label><input type="checkbox" data-alert="' + x[0] + '"' + (w[x[0]] ? ' checked' : '') + '> ' + x[1] + '</label>'; }).join("") + '</div>'
+      + '<p class="note">Emails go to ' + esc((B.profile && B.profile.email) || "your account email") + '. During a busy sale we group them, so you get one email at most every 10 minutes. Every alert also shows up below.</p>'
+      + '<p class="note">You can also get a pop-up on this device when you’re outbid, while this page is open.</p><button class="btn sm" data-act="notify">' + (window.Notification && Notification.permission === "granted" ? 'Pop-ups are on ✓' : 'Turn on pop-ups') + '</button></section>'
+      + '<section class="panel"><h3>Your alerts</h3><div id="alist2">' + alertList(list) + '</div></section></div>';
+  }
+  function alertList(list) {
+    if (!list) return '<p class="note">Loading…</p>';
+    if (!list.length) return '<p class="note">Nothing yet. New sales, invoices, wins and outbids show up here.</p>';
+    return '<ul class="alertlist">' + list.map(function (x) {
+      var go = x.kind === "invoice" ? '<button class="btn sm" data-act="tab" data-tab="account">See invoice</button>' : x.kind === "won" ? '<button class="btn sm" data-act="tab" data-tab="stack">My Stack</button>'
+        : x.sale_id && B.sales.some(function (s) { return s.id === x.sale_id && s.state === "open"; }) ? (x.card_id ? '<button class="btn sm" data-act="goto" data-sale="' + x.sale_id + '" data-card="' + x.card_id + '">See card</button>' : '<button class="btn sm" data-act="alert-sale" data-id="' + x.sale_id + '">Open sale</button>') : '';
+      return '<li class="' + (x.read_at ? '' : 'new') + '"><span class="grow"><b>' + esc(x.title) + '</b><span>' + esc(x.body) + '</span><small>' + new Date(x.created_at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) + '</small></span>' + go + '</li>'; }).join("") + '</ul>';
+  }
+  async function loadAlerts() {
+    var r = await sb.rpc("my_alerts"); if (r.error) return;
+    B.alerts = r.data || []; var el = document.getElementById("alist2"); if (el) paint(el, alertList(B.alerts));
+    if (B.alerts.some(function (x) { return !x.read_at; })) { sb.rpc("read_alerts").then(function () {}, function () {}); if (B.brick) B.brick.alerts_unread = 0; var d = document.querySelector('.bk-tabs [data-tab="alerts"] .dot'); if (d) d.remove(); }
   }
 
   /* ---------- FAQ + feedback ---------- */
   function faqHTML() {
     var s = B.settings || {}, fs = money(s.free_ship_cents || 7500), dep = money(s.deposit_cents || 1000);
     var q = [
-      ["How do I claim?", "Tap a board to zoom in, tap a card to open it bigger, pick Full or A, B, C or D, and confirm. A tap never claims a card by itself. After you confirm, a 3-2-1 countdown runs: cancel during it to undo."],
-      ["What do the letters mean?", "A is the top claim, then B. C is cleanup: you get every leftover card on that board at the C price each. D is for one card, and only if nobody claims C. Each sale sets its own price for each letter, and you see it before you confirm. Higher letters beat lower ones; with the same letter, the first confirmed tap wins."],
-      ["What if I get outbid?", "Every card shows its top letter and who holds it. If someone tops your letter, you get an outbid alert and that claim comes off your running total. While the board is open you can raise: tap the card, pick a higher letter, confirm."],
+      ["How do I claim?", "Tap a board to zoom in, tap a card to open it bigger, then tap the letter you want. That claims the card right away: there’s no confirm step and no undo, so check the card and the price first. Swipe left or right to see the next card."],
+      ["What do the letters mean?", "A is the top claim and nobody can beat it. B is next: only an A beats it. C claims one card, and an A or B beats it. Some sales also have a Cleanup: you get every card left on that board without an A, B or C when the sale closes, at the lowest price each. A sale can offer just A and B, or one full price. You see each letter’s price before you claim, and with the same letter the first tap wins."],
+      ["What do the colors mean?", "Blacked out with an X: taken with an A or a full claim. Orange border: B. Green border: C. Purple border: part of a cleanup. No border: nobody has claimed it yet."],
+      ["What if I get outbid?", "You get an alert and the claim comes off your total. If it was anything but an A, you still have a chance: open the card and tap a higher letter before the sale closes. Choose which alerts you also get by email in the Alerts tab."],
+      ["What does pending mean?", "Your stack total counts cards you’ve won plus your A and full claims, because nobody can beat those. Claims someone could still beat are listed under it as pending."],
       ["When do sales close?", "Each sale has its own closing time, in Eastern Time. While a sale is open, its countdown shows how long is left. Results lock automatically. No replies or likes needed."],
-      ["How does shipping work?", "When you start a stack you pay a " + dep + " shipping and handling deposit. If your Brick reaches " + fs + ", the deposit is credited back. If it stays under " + fs + ", it covers shipping. Everyone gets two sales to reach " + fs + ". Gold star VIPs skip the deposit."],
+      ["How does shipping work?", "When you start a stack you pay a " + dep + " shipping and handling deposit. If your Brick reaches " + fs + ", the deposit is credited back. If it stays under " + fs + ", it covers shipping. You can carry a stack for " + (s.carry_days || 90) + " days to get there. Gold star VIPs skip the deposit and can carry a stack as long as they like."],
       ["Do I pay after every sale?", "Yes: you get an invoice after every sale. Pay with one of the options on your invoice (such as Venmo, Cash App, Zelle or PayPal) within 7 days and put your stack number in the note. If you’re not a gold star VIP, pay before the next sale to keep claiming."],
-      ["What is a gold star VIP?", "Trusted buyers (for example after 3 paid stacks) can carry up to $200 in unpaid claims, skip the deposit and don’t pay between sales. If they don’t reach " + fs + " in two sales, they pay their cards plus " + dep + " shipping."],
+      ["What is a gold star VIP?", "Trusted buyers (for example after 3 paid stacks) can carry up to $200 in unpaid claims, skip the deposit and don’t pay between sales. They can carry a stack with no time limit. If a stack ships before it reaches " + fs + ", they pay " + dep + " shipping."],
       ["I had an open stack on X.", "Sign in with X and your open stack and running total are already waiting. Ship it or keep building. No deposit."],
       ["What about cards that didn’t sell?", "They stay in the archive at their box price. Tap “Search leftovers” on Open Stacks, find a card and add it to your Brick or ship it now."],
       ["Can I choose how many cards I see?", "Yes: 4, 6, 9 or 16 at a time, up to the board’s size. Card numbers never change. With big cards you can turn on quick claim buttons."]
@@ -688,13 +725,11 @@
     else if (a === "zprev") zoomStep(-1);
     else if (a === "znext") zoomStep(1);
     else if (a === "card") openCard(id);
-    else if (a === "pick") openCard(id, t.getAttribute("data-l"));
+    else if (a === "pick") claim(id, t.getAttribute("data-l"));
+    else if (a === "alert-sale") { B.tab = "open"; ls("bk-tab", "open"); render(); await openSale(id); }
     else if (a === "mclose") { B.modal = null; renderModal(); }
     else if (a === "flip") { B.flip[B.modal.id] = !B.flip[B.modal.id]; renderModal(); }
-    else if (a === "letter") { B.modal.letter = t.getAttribute("data-l"); B.modal.step = "confirm"; renderModal(); }
-    else if (a === "letter-back") { B.modal.step = "pick"; renderModal(); }
-    else if (a === "confirm") confirmClaim();
-    else if (a === "cancel-claim") cancelPending();
+    else if (a === "letter") { if (Date.now() - B.modal.at > 350) claim(B.modal.id, t.getAttribute("data-l")); }   // a double tap on a board must not claim what lands under the finger
     else if (a === "goto") { B.tab = "open"; ls("bk-tab", "open"); render(); await openSale(t.getAttribute("data-sale")); var c = cardById(t.getAttribute("data-card")); if (c) { var bi = B.boards.findIndex(function (b) { return b.id === c.board_id; }); var vs = viewSize(B.sale.per_board); B.board = bi; B.page = Math.floor((c.spot - 1) / vs); B.zoom = true; renderZoom(); openCard(c.card_id); } }
     else if (a === "ship") { var rs = await sb.rpc("request_shipping", { p_stack: id }); toast(rs.error ? errText(rs.error) : "Shipping requested. Brick will invoice and ship your Brick."); await loadMine(); renderMain(); renderSide(); }
     else if (a === "buy") {
@@ -720,6 +755,12 @@
     var t = e.target;
     if (t.id === "viewsize") { B.view = +t.value; ls("bk-view", String(B.view)); B.page = 0; renderZoom(); if (B.session) sb.rpc("update_profile", { p: { prefs: { view: B.view } } }); }
     if (t.id === "quick") { B.quick = t.checked; ls("bk-quick", t.checked ? "1" : "0"); renderZoom(); if (B.session) sb.rpc("update_profile", { p: { prefs: { quick: B.quick } } }); }
+    if (t.hasAttribute("data-done")) { markDone(t.getAttribute("data-done"), t.checked); renderMain(); }
+    if (t.hasAttribute("data-alert")) {
+      var al = {}; document.querySelectorAll("[data-alert]").forEach(function (x) { al[x.getAttribute("data-alert")] = x.checked; });
+      var ra = await sb.rpc("update_profile", { p: { prefs: { alerts: al } } });
+      if (ra.error) { t.checked = !t.checked; toast(errText(ra.error)); } else { B.profile = ra.data; if (B.brick) B.brick.profile = ra.data; toast("Saved."); }
+    }
     if (t.id === "pubstack") { var r = await sb.rpc("update_profile", { p: { public_stack: t.checked } }); if (!r.error) { B.profile = r.data; B.brick.profile = r.data; } renderMain(); }
   });
   document.addEventListener("input", function (e) { if (e.target.id === "fb" || e.target.id === "fb2") B.fbDraft = e.target.value; else if (e.target.id === "fb-topic" || e.target.id === "fb2-topic") B.fbTopic = e.target.value; });
@@ -787,6 +828,7 @@
   setInterval(async function () {   // your Brick + outbid alerts
     if (document.hidden || !B.session) return;
     await loadMine(); renderSide();
+    if (B.tab === "alerts" && B.brick && B.brick.alerts_unread) loadAlerts();
     if (B.tab === "stack" && !document.activeElement.matches("input,textarea,select")) renderMain();
   }, 6000);
   setInterval(async function () { if (document.hidden) return; var before = B.sales.map(function (s) { return s.id + s.state; }).join(); await loadSales(); if (before !== B.sales.map(function (s) { return s.id + s.state; }).join() && !B.zoom && !B.modal) { if (B.sale) B.sale = B.sales.find(function (s) { return s.id === B.sale.id; }) || B.sale; render(); } }, 30000);
@@ -798,6 +840,8 @@
     // the buyer registration link (/join): open on "Create free account"; someone already signed in just gets the shop
     if (/[?&]join(=|&|$)/.test(location.search)) { B.authMode = "up"; B.browse = false; try { history.replaceState(null, "", location.pathname + location.hash); } catch (e) {} }
     if (X_FAIL) { B.browse = false; if (X_FAIL === "email") B.authMode = "up"; try { history.replaceState(null, "", location.pathname); } catch (e) {} }
+    var stop = /[?&]stopalerts=([0-9a-f-]{36})/i.exec(location.search);   // "stop these emails" in an alert email
+    if (stop) { try { history.replaceState(null, "", location.pathname); } catch (e) {} var rs = await sb.rpc("stop_alert_emails", { p_token: stop[1] }); setTimeout(function () { toast(!rs.error && rs.data ? "Alert emails are off. You can turn them back on in Alerts." : "That link didn’t work. Turn alert emails off in the Alerts tab."); }, 600); }
     await loadSettings();
     loadStores().then(function () { if (B.tab === "stores" || B.tab === "account") renderMain(); });
     await afterSignIn();
