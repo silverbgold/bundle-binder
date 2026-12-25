@@ -4,10 +4,21 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Brick Room on Discord</title>
-<!-- Every Discord link on the site comes here. New invite? Change it on the two lines below. -->
-<meta http-equiv="refresh" content="0;url=https://discord.gg/MdcZV6AR7">
+<noscript><meta http-equiv="refresh" content="0;url=https://discord.gg/MdcZV6AR7"></noscript>
 </head>
 <body style="margin:0;min-height:100vh;display:grid;place-items:center;background:#07080C;color:#eee;font-family:Arial,sans-serif">
-<p>Opening Discord… <a style="color:#e3b95b" href="https://discord.gg/MdcZV6AR7">Join Brick Room on Discord</a></p>
+<p>Opening Discord… <a id="go" style="color:#e3b95b" href="https://discord.gg/MdcZV6AR7">Join Brick Room on Discord</a></p>
+<script>
+  // Every Discord link on the site comes here. Discord hands out a fresh invite for the server widget each day, so this never goes stale.
+  // Needs Server Settings > Widget to stay on with an invite channel; the fixed invite above is the backup.
+  (function () {
+    var link = document.getElementById("go"), gone = false;
+    function go() { if (!gone) { gone = true; location.replace(link.href); } }
+    setTimeout(go, 3000);
+    fetch("https://discord.com/api/guilds/1584354552294154343/widget.json").then(function (r) { return r.json(); }).then(function (d) {
+      if (/^https:\/\/(discord\.com\/invite|discord\.gg)\/[\w-]+$/.test(d.instant_invite || "")) link.href = d.instant_invite;
+    }).catch(function () {}).then(go);
+  })();
+</script>
 </body>
 </html>

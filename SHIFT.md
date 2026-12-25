@@ -28,7 +28,7 @@ For anyone (person or AI) working on Brick Room at the same time. Pull before yo
 
 - Dec 24: the owner's tester-feedback list (15 items) is built. `supabase/round2.sql` holds the current claim, close, invoice, stack and alert functions and runs LAST: edit it there, not in brick.sql or stores.sql. New claim styles `ab`, `abc`, `abck`; cleanup is letter `K`; `split` is only for finished sales. No countdown and no confirm screen. Terms and FAQ updated to match.
 
-- Dec 24: `own_claims.sql` and `round2.sql` are live; `buyer-alerts`, `discord-post` and `discord-ask` are deployed. Every Discord link goes to `/discord/`; the invite is set in `web/discord/index.html` and expires Jan 21, 2027.
+- Dec 24: `own_claims.sql` and `round2.sql` are live; `buyer-alerts`, `discord-post` and `discord-ask` are deployed. Every Discord link goes to `/discord/`; that page picks up the server widget's current invite, so keep Server Settings > Widget on.
 
 ## For the owner to decide
 - Proofreading notes 6 and 7 (terms wording), 5, 11 and 12 (payment names, branding). Nobody change these without the owner.

@@ -24,7 +24,7 @@ function setupDb() {
   psql(["-d", DB], `
     grant usage on all sequences in schema public to anon, authenticated;
     insert into admins values ('${ADMIN}');
-    update settings set shop_mode = 'brick', brick_name = 'Brick Builder', pay = '{"venmo":"brick-elite","cashapp":"brickelite","zelle":"brick@example.com","paypal":"paypal.me/brickelite"}';
+    update settings set shop_mode = 'brick', brick_name = 'Brick Builder', pay = '{"venmo":"brick-elite","cashapp":"brickelite","other":"Cash at the card show","zelle":"brick@example.com","paypal":"paypal.me/brickelite"}';
     insert into sales (id, name, format, per_board, opens_at, closes_at, published) values ('${SALE}', '$2 box · Friday', 'abck', 9, now() - interval '1 hour', now() + interval '3 days', true);
     insert into boards (id, sale_id, num) values ('b0a20000-0000-0000-0000-0000000000e1', '${SALE}', 1), ('b0a20000-0000-0000-0000-0000000000e2', '${SALE}', 2);
     insert into sale_cards (id, sale_id, board_id, spot, num, front_path, back_path, title)
@@ -245,7 +245,7 @@ const gotIt = (page) => page.waitForSelector(".gotit .gt", { timeout: 8000 }).th
   await Bp.waitForSelector(".inv");
   ok((await Bp.textContent(".inv")).includes("$12.00") && (await Bp.textContent(".inv")).includes("Unpaid"), "Bob sees his invoice: $2 card + $10 deposit, unpaid");
   await Bp.click(".inv summary");
-  ok((await Bp.locator('.inv a[href*="venmo.com/brick-elite"]').count()) === 1 && (await Bp.textContent(".inv")).includes("stack number"), "the invoice lists Brick's Venmo / Cash App / Zelle and asks for the stack number in the note");
+  ok((await Bp.locator('.inv a[href*="venmo.com/brick-elite"]').count()) === 1 && (await Bp.textContent(".inv")).includes("Cash at the card show") && (await Bp.textContent(".inv")).includes("stack number"), "the invoice lists Brick's Venmo / Cash App / Zelle and asks for the stack number in the note");
   ok(/paypalme\/brickelite\/\d+\.\d\d$/.test(await Bp.getAttribute('.inv a[href*="paypal.com"]', "href")), "the invoice has a PayPal button for the exact amount, even when the seller typed a full paypal.me link");
   ok((await Bp.evaluate(() => document.documentElement.scrollWidth)) <= 390, "fits a phone screen");
 
@@ -383,6 +383,17 @@ const gotIt = (page) => page.waitForSelector(".gotit .gt", { timeout: 8000 }).th
   await J.click('.modeswitch a:has-text("Selling")'); await J.waitForSelector('[data-bk="create"]');
   ok(new URL(J.url()).pathname === "/seller/" && (await J.textContent('.modeswitch [aria-current]')) === "Selling", "and back to Selling");
   if (process.env.SHOTS) { await J.screenshot({ path: process.env.SHOTS + "/sw-sell-m.png" }); await J.setViewportSize({ width: 1280, height: 900 }); await J.screenshot({ path: process.env.SHOTS + "/sw-sell.png" }); }
+  await J.click('[data-act="tab"][data-tab="sales"]'); await J.waitForSelector(".paybox[open]");
+  ok((await J.textContent(".paybox")).includes("Add how buyers pay you") && !(await J.textContent(".paybox")).includes("brick-elite"), "a new store is asked for its own payment info, and doesn't get the owner's");
+  await pool.query("insert into sales (seller_id, name, opens_at, closes_at) values ($1, 'Jordan draft', now() + interval '1 day', now() + interval '2 days')", [JS.id]);
+  await J.click('[data-act="tab"][data-tab="stacks"]'); await J.click('[data-act="tab"][data-tab="sales"]'); await J.click('tr:has-text("Jordan draft") [data-bk="open-sale"]'); await J.click('[data-bk="publish"]'); await J.waitForTimeout(300);
+  ok(!(await q1("select published from sales where name = 'Jordan draft'")).published && (await J.$(".paybox[open]")) !== null, "a sale can't be published until the store has a way to be paid");
+  await J.fill('.paybox [data-mp="paypal"]', "jordan@example.com"); await J.fill('.paybox [data-mp="other"]', "Apple Cash 555-0100"); await J.screenshot({ path: path.join(__dirname, "shot-paybox.png") }); await J.click('[data-st="save-pay"]'); await J.waitForSelector(".paybox", { state: "detached" });
+  await J.click('[data-bk="publish"]'); await J.waitForSelector('[data-bk="unpublish"]');
+  ok((await q1("select published from sales where name = 'Jordan draft'")).published && (await q1("select pay from sellers where id = '" + JS.id + "'")).pay.other === "Apple Cash 555-0100" && (await q1("select pay from settings")).pay.other === "Cash at the card show", "saving payment info fills in that store only, and the sale can go live");
+  await J.click('[data-bk="list"]'); await J.waitForSelector(".paybox:not([open])");
+  ok((await J.textContent(".paybox summary")).includes("Apple Cash"), "the Stack sales page shows the store's saved payment info");
+  await pool.query("delete from sales where name = 'Jordan draft'");
   ok((await A.$(".bk-tabs")) !== null && (await A.$(".modeswitch")) === null, "a buyer without a store doesn't see the switch");
   ok(!(await J.textContent("#main")).includes("Friday") && !(await J.textContent("#main")).includes("Page test drop"), "Jordan doesn't see the owner's stack sales");
   await J.click('[data-act="tab"][data-tab="stacks"]'); await J.waitForSelector("#main .boxstats, #main .empty");

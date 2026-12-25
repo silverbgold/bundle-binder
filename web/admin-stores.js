@@ -28,7 +28,28 @@
     if (/sellers_slug_ok/.test(m)) return "Web address: 2–30 lowercase letters, numbers or dashes.";
     return m;
   }
-  var PAY = [["venmo", "Venmo username"], ["cashapp", "Cash App $cashtag"], ["zelle", "Zelle email or phone"], ["paypal", "PayPal.me username"], ["other", "Other instructions"]];
+  var PAY = [["venmo", "Venmo username"], ["cashapp", "Cash App $cashtag"], ["zelle", "Zelle email or phone"], ["paypal", "PayPal.me username or email"], ["other", "Anything else (Apple Cash, check…)"]];
+
+  /* ---------- how buyers pay ---------- */
+  function hasPay(p) { return PAY.some(function (x) { return String((p || {})[x[0]] || "").trim(); }); }
+  function myPay() { return (A().owner ? A().settings.pay : (A().store || {}).pay) || {}; }
+  function payFields(p) { return PAY.map(function (x) { return '<label class="field">' + esc(x[1]) + '<input data-mp="' + x[0] + '" maxlength="200" value="' + esc(p[x[0]] || "") + '"></label>'; }).join(""); }
+  function readPay() { var pay = {}; document.querySelectorAll("[data-mp]").forEach(function (i) { if (i.value.trim()) pay[i.getAttribute("data-mp")] = i.value.trim(); }); return pay; }
+  // shown on the Stack sales page (open until something is filled in) and, while it's empty, above the new-sale form
+  function payBox() {
+    var p = myPay(), set = hasPay(p);
+    return '<details class="panel paybox"' + (set ? '' : ' open') + '><summary><b>' + (set ? 'How buyers pay you' : 'Add how buyers pay you') + '</b> <span class="note">' + (set ? esc([payLine(p), p.other].filter(Boolean).join(" · ")) + ' · <u>Edit</u>' : 'You need at least one before you can publish a sale.') + '</span></summary>'
+      + '<p class="note" style="margin:12px 0">Fill in every one you accept and leave the rest blank. Buyers see these on your invoices and pay you directly.' + (A().owner ? ' These are for ' + esc(siteName()) + '’s own sales. Each other store adds its own.' : '') + '</p><div class="cols">' + payFields(p) + '</div>'
+      + '<div style="margin-top:12px"><button class="btn primary" data-st="save-pay">Save payment info</button></div></details>';
+  }
+  async function savePay() {
+    var pay = readPay(), r;
+    if (!hasPay(pay)) { toast("Fill in at least one way to pay you."); return; }
+    if (A().owner) { r = await X().sb.from("settings").update({ pay: pay }).eq("id", 1); if (!r.error) A().settings.pay = pay; }
+    else { r = await X().sb.from("sellers").update({ pay: pay }).eq("id", A().store.id).select().single(); if (!r.error) A().store = r.data; }
+    if (r.error) { toast("Didn’t save: " + friendly(r.error)); return; }
+    toast("Saved. Buyers see these on your invoices."); window.BBBrickAdmin.paySaved();
+  }
 
   /* ---------- a store's own page ---------- */
   async function renderMine(box) {
@@ -46,7 +67,7 @@
       + '<label class="field wide">About your store<textarea id="ms-bio" rows="3" maxlength="400" placeholder="What you sell, where you ship, how fast…">' + esc(me.bio || "") + '</textarea></label>'
       + '<label class="field">Logo or photo<input id="ms-logo" type="file" accept="image/*"></label>' + (me.logo_path ? '<div><button class="btn sm ghost" data-st="rm-logo">Remove logo</button></div>' : '') + '</div>'
       + '<h3>How your buyers pay you</h3><p class="note">These go on your invoices. Buyers pay you directly.</p><div class="cols">'
-      + PAY.map(function (x) { return '<label class="field">' + esc(x[1]) + '<input data-mp="' + x[0] + '" value="' + esc(p[x[0]] || "") + '"></label>'; }).join("") + '</div>'
+      + payFields(p) + '</div>'
       + '<div><button class="btn primary" data-st="save-mine">Save store</button></div></section>'
       + '<section class="panel" style="display:flex;flex-direction:column;gap:10px"><h2>' + esc(siteName()) + ' fee</h2>'
       + '<p class="note">' + esc(siteName()) + ' keeps ' + feePct() + '% of the card total on each invoice you send (not shipping or deposits). Pay it to ' + esc(siteName()) + (ownerPay ? ': <b>' + esc(ownerPay) + '</b>' : '') + '. Payments you send show up here once they’re recorded.</p>'
@@ -55,8 +76,7 @@
       + '</section>';
   }
   async function saveMine() {
-    var me = A().store, sb = X().sb, slug = slugify(el("ms-slug").value || el("ms-name").value), pay = {};
-    document.querySelectorAll("[data-mp]").forEach(function (i) { if (i.value.trim()) pay[i.getAttribute("data-mp")] = i.value.trim(); });
+    var me = A().store, sb = X().sb, slug = slugify(el("ms-slug").value || el("ms-name").value), pay = readPay();
     var patch = { name: el("ms-name").value.trim() || me.name, slug: slug, handle: el("ms-handle").value.trim().replace(/^@/, ""), bio: el("ms-bio").value.trim(), pay: pay };
     var f = el("ms-logo").files[0];
     try { if (f) patch.logo_path = await X().uploadPhoto(f, 600); } catch (e) { toast("Couldn’t upload the logo: " + friendly(e)); return; }
@@ -79,7 +99,7 @@
       + (S.fees.length ? '<div class="bktable"><table><thead><tr><th>Store</th><th class="r">Invoiced</th><th class="r">Fee</th><th class="r">Paid</th><th class="r">Owed</th><th>Record a payment</th><th>Shown to buyers</th></tr></thead><tbody>'
         + S.fees.map(function (f) {
           var st = S.stores.find(function (x) { return x.id === f.seller_id; }) || {};
-          return '<tr><td><b>' + esc(f.name) + '</b>' + (f.slug ? '<br><a class="note" href="' + esc(pageLink(f.slug)) + '" target="_blank" rel="noopener">/s/' + esc(f.slug) + '</a>' : '') + '</td><td class="r mono">' + money(f.sold_cents) + '</td><td class="r mono">' + money(f.fee_cents) + '</td><td class="r mono">' + money(f.paid_cents) + '</td><td class="r mono"><b>' + money(Math.max(0, f.owed_cents)) + '</b></td>'
+          return '<tr><td><b>' + esc(f.name) + '</b>' + (f.slug ? '<br><a class="note" href="' + esc(pageLink(f.slug)) + '" target="_blank" rel="noopener">/s/' + esc(f.slug) + '</a>' : '') + (hasPay(st.pay) ? '' : '<br><span class="chip warn">No payment info yet</span>') + '</td><td class="r mono">' + money(f.sold_cents) + '</td><td class="r mono">' + money(f.fee_cents) + '</td><td class="r mono">' + money(f.paid_cents) + '</td><td class="r mono"><b>' + money(Math.max(0, f.owed_cents)) + '</b></td>'
             + '<td><span class="acts1"><input class="fp-amt" data-id="' + f.seller_id + '" inputmode="decimal" placeholder="$" style="width:70px" value="' + (f.owed_cents > 0 ? (f.owed_cents / 100).toFixed(2) : '') + '"><input class="fp-note" data-id="' + f.seller_id + '" placeholder="note (e.g. Venmo)" style="width:120px"><button class="btn sm" data-st="fee-paid" data-id="' + f.seller_id + '">Record</button></span></td>'
             + '<td><input type="checkbox" data-st="active" data-id="' + f.seller_id + '"' + (st.active !== false ? ' checked' : '') + ' aria-label="Show ' + esc(f.name) + ' to buyers"></td></tr>';
         }).join("") + '</tbody></table></div>' : '<p class="empty">No stores yet. Invite a seller to run their own store from Settings → Seller logins.</p>')
@@ -122,6 +142,7 @@
       if (a === "app-ok" && window.BBBrickAdmin) { try { await window.BBBrickAdmin.reloadSellers(); } catch (er) {} }
       renderAll(el("main"));
     }
+    else if (a === "save-pay") { t.disabled = true; await savePay(); t.disabled = false; }
     else if (a === "save-mine") { t.disabled = true; await saveMine(); t.disabled = false; }
     else if (a === "rm-logo") { var rl = await sb.from("sellers").update({ logo_path: "" }).eq("id", A().store.id); if (rl.error) toast(rl.error.message); renderMine(el("main")); }
     else if (a === "fee-paid") {
@@ -144,5 +165,5 @@
     toast(r.error ? "Didn’t save: " + r.error.message : t.checked ? "Store shown to buyers." : "Store hidden from the store list.");
   });
 
-  window.BBStores = { renderMine: renderMine, renderAll: renderAll };
+  window.BBStores = { renderMine: renderMine, renderAll: renderAll, payBox: payBox, hasPay: hasPay };
 })();

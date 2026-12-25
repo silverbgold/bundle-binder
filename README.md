@@ -179,6 +179,8 @@ Run `supabase/stores.sql` (after `seller_invites.sql`). Then:
 - **Two kinds of login.** *Owners* see and run everything. *Store sellers* see only their own store's stack sales,
   stacks, invoices and buyers, plus a **My store** tab. Invite either kind from **Settings → Seller logins**; a store invite
   can make a new store (you type its name) or join an existing one.
+- **How buyers pay you:** at the top of every seller's Stack sales page. Each store fills in its own Venmo, Cash App, Zelle, PayPal
+  or anything else; a sale can't be published until there's at least one. The owner's is for Brick Room's own sales.
 - **My store:** the seller sets the store name, web address, X handle, bio, logo and how buyers pay them (Venmo, Cash App,
   Zelle, PayPal). Their invoices use those payment details, so buyers pay the store directly.
 - **Buyers** get a **Stores** tab: every store as a profile card, and each store's page shows its live, upcoming and past

@@ -598,7 +598,8 @@
     var pp = String(p.paypal || "").trim().replace(/^(https?:\/\/)?(www\.)?(paypal\.me|paypal\.com\/paypalme)\//i, "").replace(/^[@$]/, "").replace(/[\/?].*$/, "");
     if (pp) out.push(pp.indexOf("@") > 0 ? '<span class="note">PayPal: <b>' + esc(pp) + '</b></span>' : '<a class="btn sm" target="_blank" rel="noopener" href="https://www.paypal.com/paypalme/' + encodeURIComponent(pp) + '/' + amt + '">PayPal</a>');
     if (p.zelle) out.push('<span class="note">Zelle: <b>' + esc(p.zelle) + '</b></span>');
-    return out.join(" ");
+    if (String(p.other || "").trim()) out.push('<span class="note">Also: <b>' + esc(p.other) + '</b></span>');
+    return out.join(" ") || '<span class="note">This store hasn’t added its payment options yet. Message them before you pay.</span>';
   }
   function invoiceHTML(i) {
     var st = { sent: ["Unpaid", "bad"], paid: ["Paid", "ok"], void: ["Void", ""] }[i.status] || [i.status, ""], code = (B.profile && B.profile.spot) || "";

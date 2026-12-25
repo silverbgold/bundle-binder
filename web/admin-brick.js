@@ -61,11 +61,22 @@
     else if (tab === "stacks") { box.innerHTML = '<p class="note">Loading…</p>'; loadStacks().then(renderStacks); }
     else if (tab === "buyers") { box.innerHTML = '<p class="note">Loading…</p>'; loadBuyers().then(renderBuyers); }
   }
+  // a sale can't go live until its store has a way to be paid
+  function payOf(sellerId) { return !sellerId ? X().A.settings.pay : (myStore() && myStore().id === sellerId ? myStore() : K.sellers.find(function (z) { return z.id === sellerId; }) || {}).pay; }
+  function canBePaid(sellerId) {
+    if (window.BBStores.hasPay(payOf(sellerId))) return true;
+    var mine = owner() ? !sellerId : true, box = document.querySelector(".paybox");
+    toast(mine ? "Add how buyers pay you first, then publish." : "That store hasn’t added how buyers pay it yet. Save the sale as a draft for now.");
+    if (mine && box) { box.open = true; box.scrollIntoView({ block: "center" }); }
+    return false;
+  }
+  function needPay(sellerId) { return (owner() && sellerId) || window.BBStores.hasPay(payOf(sellerId)) ? '' : window.BBStores.payBox(); }
+  function paySaved() { if (K.view === "create") renderWizard(); else if (K.view === "sale") renderSale(); else renderSales(); }
   function renderSales() {
     if (K.view === "create") return renderWizard();
     if (K.view === "sale") return renderSale();
     var m = main(); if (!m) return;
-    m.innerHTML = '<section class="panel bkp"><div class="row2"><h2>Stack sales</h2><button class="btn primary big" data-bk="create">+ Create stack sale</button></div>'
+    m.innerHTML = window.BBStores.payBox() + '<section class="panel bkp"><div class="row2"><h2>Stack sales</h2><button class="btn primary big" data-bk="create">+ Create stack sale</button></div>'
       + '<p class="note">Name the sale, set when claims open and close (ET), the claim style and prices and cards per board, then upload your scans. The site numbers the cards, builds the boards and opens them on time.</p>'
       + (K.sales.length ? '<div class="bktable"><table><thead><tr><th>Sale</th><th>Status</th><th>Opens</th><th>Closes</th><th>Prices</th><th class="r">Cards</th><th class="r">Claimed</th><th></th></tr></thead><tbody>'
         + K.sales.map(function (s) { var st = STATE[stateOf(s)], x = K.stats[s.id] || {}; return '<tr><td><b>' + esc(s.name) + '</b>' + (s.seller_id ? '<br><small class="note">' + esc((K.sellers.find(function (z) { return z.id === s.seller_id; }) || {}).name || "") + '</small>' : '') + '</td><td><span class="chip ' + st[1] + '">' + st[0] + '</span></td><td>' + esc(etLabel(s.opens_at)) + '</td><td>' + esc(etLabel(s.closes_at)) + '</td><td class="note">' + prices(s) + '</td><td class="r">' + (x.cards_posted || 0) + '</td><td class="r">' + (x.cards_sold || 0) + '</td>'
@@ -148,7 +159,7 @@
   function renderWizard() {
     var w = K.wiz, m = main(); if (!m) return;
     var pc = function (k, label) { return '<label class="field">' + label + '<input data-wz="' + k + '" inputmode="decimal" value="' + dollars(w[k]) + '"></label>'; };
-    m.innerHTML = '<section class="panel bkp"><div class="row2"><button class="btn ghost sm" data-bk="list">← Stack sales</button><h2>Create stack sale</h2></div>'
+    m.innerHTML = needPay(w.seller_id) + '<section class="panel bkp"><div class="row2"><button class="btn ghost sm" data-bk="list">← Stack sales</button><h2>Create stack sale</h2></div>'
       + '<div class="wzgrid"><label class="field wide">Sale name<input data-wz="name" value="' + esc(w.name) + '" placeholder="e.g. $2 box · Friday drop" maxlength="80"></label>'
       + '<div class="wide presets"><span class="note">Quick set:</span>' + [[50, "50¢ box"], [100, "$1 box"], [200, "$2 box"], [500, "$5 box"], [1000, "$10+ singles"]].map(function (p) { return '<button class="btn sm" data-bk="preset" data-c="' + p[0] + '">' + p[1] + '</button>'; }).join("") + '</div>'
       + '<label class="field">Claim style<select data-wz="format">' + STYLES.map(function (o) { return '<option value="' + o[0] + '"' + (w.format === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join("") + '</select></label>'
@@ -188,6 +199,7 @@
     if (!w.name.trim()) { toast("Name the sale."); return; }
     var opens = etToISO(w.opens), closes = etToISO(w.closes);
     if (!opens || !closes || Date.parse(closes) <= Date.parse(opens)) { toast("Check the open and close times: close must be after open."); return; }
+    if (w.publish && !canBePaid((owner() ? w.seller_id : myStore().id) || null)) return;
     if (w.layout === "page") return savePageSale(opens, closes);
     if (!w.items.length) { toast("Add your card scans first."); return; }
     w.busy = true; w.msg = "Creating the sale…"; renderWizard();
@@ -250,7 +262,7 @@
     var st = stateOf(s), per = s.per_board, boards = {};
     K.detail.forEach(function (c) { (boards[c.post] = boards[c.post] || []).push(c); });
     var claimed = K.detail.filter(function (c) { return c.claims.some(function (k) { return k.leading; }) || c.status === "won"; }).length;
-    m.innerHTML = '<section class="panel bkp"><div class="row2"><button class="btn ghost sm" data-bk="list">← Stack sales</button><span class="chip ' + STATE[st][1] + '">' + STATE[st][0] + '</span></div>'
+    m.innerHTML = (s.published ? '' : needPay(s.seller_id)) + '<section class="panel bkp"><div class="row2"><button class="btn ghost sm" data-bk="list">← Stack sales</button><span class="chip ' + STATE[st][1] + '">' + STATE[st][0] + '</span></div>'
       + '<div class="row2"><div><h2>' + esc(s.name) + '</h2><p class="note">' + prices(s) + ' · ' + K.detail.length + ' cards · ' + Object.keys(boards).length + ' board' + (Object.keys(boards).length === 1 ? '' : 's') + ' of ' + per + ' · ' + claimed + ' claimed</p><p class="note">Opens ' + esc(etLabel(s.opens_at)) + ' · closes ' + esc(etLabel(s.closes_at)) + '</p></div>'
       + '<div class="acts1">' + (s.published ? (st !== "closed" ? '<button class="btn sm" data-bk="unpublish">Unpublish</button>' : '') : '<button class="btn sm primary" data-bk="publish">Publish</button>')
       + '<button class="btn sm" data-bk="edit-sale">Edit</button><button class="btn sm" data-bk="boardimgs">Download board images</button>' + (st === "open" ? '<button class="btn sm danger" data-bk="close-now">Close now</button>' : '') + (!s.published || st === "closed" ? '<button class="btn sm danger" data-bk="del-sale" data-id="' + s.id + '">Remove</button>' : '') + '</div></div>'
@@ -357,7 +369,7 @@
     var pay = (st ? st.pay : X().A.settings.pay) || {}, lines = (i.cards || []).map(function (c) { return (c.post ? "Board " + c.post + " #" + c.num + " " + (c.letter || "") + (c.sale ? " (" + c.sale + ")" : "") : c.title) + "  " + money(c.cents); });
     return "Hi " + (p.handle || "") + "! Here’s your " + (st ? st.name : (X().A.settings.brick_name || "Brick Builder")) + " invoice " + i.number + " for stack " + code + ".\n\n" + lines.join("\n")
       + "\n\nCards: " + money(i.cards_cents) + (i.deposit_cents ? "\nShipping & handling deposit: " + money(i.deposit_cents) : "") + (i.credit_cents ? "\nDeposit credited back: -" + money(i.credit_cents) : "") + (i.shipping_cents ? "\nShipping: " + money(i.shipping_cents) : "") + (i.adjust_cents ? "\nAdjustment: " + money(i.adjust_cents) : "")
-      + "\nTotal: " + money(i.total_cents) + (i.note ? "\n\n" + i.note : "") + "\n\nPay with " + [pay.venmo ? "Venmo @" + String(pay.venmo).replace(/^@/, "") : "", pay.zelle ? "Zelle " + pay.zelle : "", pay.cashapp ? "Cash App $" + String(pay.cashapp).replace(/^\$/, "") : "", pay.paypal ? "PayPal " + pay.paypal : ""].filter(Boolean).join(", ")
+      + "\nTotal: " + money(i.total_cents) + (i.note ? "\n\n" + i.note : "") + "\n\nPay with " + [pay.venmo ? "Venmo @" + String(pay.venmo).replace(/^@/, "") : "", pay.zelle ? "Zelle " + pay.zelle : "", pay.cashapp ? "Cash App $" + String(pay.cashapp).replace(/^\$/, "") : "", pay.paypal ? "PayPal " + pay.paypal : "", pay.other || ""].filter(Boolean).join(", ")
       + " and put " + code + " in the payment note. Please pay within " + (X().A.settings.pay_window_days || 7) + " days.\n";
   }
   function renderDrafts() {
@@ -461,7 +473,7 @@
     else if (a === "copy-join") { var ji = el("bk-join"); try { await navigator.clipboard.writeText(ji.value); toast("Link copied."); } catch (er) { ji.select(); toast("Select the link and copy it."); } }
     else if (a === "pick") { K.pick = id; var cp = el("cardpanel"); renderSale(); }
     else if (a === "unpick") { K.pick = null; renderSale(); }
-    else if (a === "publish" || a === "unpublish") { await sb.from("sales").update({ published: a === "publish" }).eq("id", K.saleId); await loadSales(); renderSale(); toast(a === "publish" ? "Published. Claims open at the open time." : "Unpublished: buyers can’t see it."); }
+    else if (a === "publish" || a === "unpublish") { if (a === "publish" && !canBePaid((K.sales.find(function (s) { return s.id === K.saleId; }) || {}).seller_id)) return; await sb.from("sales").update({ published: a === "publish" }).eq("id", K.saleId); await loadSales(); renderSale(); toast(a === "publish" ? "Published. Claims open at the open time." : "Unpublished: buyers can’t see it."); }
     else if (a === "close-now") {
       if (t.getAttribute("data-armed") !== "1") { t.setAttribute("data-armed", "1"); t.textContent = "Confirm: close now"; return; }
       await sb.from("sales").update({ closes_at: new Date().toISOString() }).eq("id", K.saleId); await sb.rpc("close_due_sales"); await loadSales(); await loadSaleDetail(); renderSale(); toast("Closed. Winners are set and draft invoices are ready in Stacks.");
@@ -573,5 +585,5 @@
     if (p && dragFrom != null) { e.preventDefault(); var to = +p.getAttribute("data-i"), its = K.wiz.items, x = its.splice(dragFrom, 1)[0]; its.splice(to, 0, x); dragFrom = null; renderWizard(); }
   });
 
-  window.BBBrickAdmin = { render: render, reloadSellers: loadSales, afterSettings: afterSettings, _etToISO: etToISO, _isoToET: isoToET };
+  window.BBBrickAdmin = { render: render, reloadSellers: loadSales, paySaved: paySaved, afterSettings: afterSettings, _etToISO: etToISO, _isoToET: isoToET };
 })();
