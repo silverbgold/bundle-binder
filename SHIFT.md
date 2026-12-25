@@ -30,6 +30,8 @@ For anyone (person or AI) working on Brick Room at the same time. Pull before yo
 
 - Dec 24: `own_claims.sql` and `round2.sql` are live; `buyer-alerts`, `discord-post` and `discord-ask` are deployed. Every Discord link goes to `/discord/`; that page picks up the server widget's current invite, so keep Server Settings > Widget on.
 
+- Dec 24: `web/test-cards/` holds pictures for test sales. A test sale's `discord_posts` and `alert_events` rows are added as already sent, so nothing is announced.
+
 ## For the owner to decide
 - Proofreading notes 6 and 7 (terms wording), 5, 11 and 12 (payment names, branding). Nobody change these without the owner.
 
