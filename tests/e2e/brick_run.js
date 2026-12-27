@@ -20,7 +20,7 @@ function setupDb() {
   psql(["-d", DB, "-f", path.join(H.ROOT, "supabase/stores.sql")]);
   psql(["-d", DB, "-f", path.join(H.ROOT, "supabase/seller_applications.sql")]);
   psql(["-d", DB, "-f", path.join(H.ROOT, "supabase/weekly_summary.sql")]);
-  for (const f of ["discord", "ask", "own_claims", "round2"]) psql(["-d", DB, "-f", path.join(H.ROOT, "supabase/" + f + ".sql")]);
+  for (const f of ["discord", "ask", "own_claims", "round2", "round3"]) psql(["-d", DB, "-f", path.join(H.ROOT, "supabase/" + f + ".sql")]);
   psql(["-d", DB], `
     grant usage on all sequences in schema public to anon, authenticated;
     insert into admins values ('${ADMIN}');
@@ -489,7 +489,7 @@ const gotIt = (page) => page.waitForSelector(".gotit .gt", { timeout: 8000 }).th
 
   // stack dashboard: rows, make invoice, review & send, mark paid
   await S.click('[data-act="tab"][data-tab="stacks"]'); await S.waitForSelector(".bktable");
-  const heads = (await S.locator(".bktable th").allTextContents()).join("|");
+  const heads = (await S.locator(".bktable th").allTextContents()).map((x) => x.trim()).join("|");
   ok(heads.startsWith("Stack #|Username|Cards|Total|Invoice sent|Paid|Requesting shipping"), "stack dashboard columns: stack #, username, cards, total, invoice sent, paid, requesting shipping");
   ok((await S.textContent(".bktable")).includes("B7") && (await S.textContent(".bktable")).includes("bob"), "every stack has a row (Dan's imported B7, Bob…)");
   await S.click(`tr:has-text("ann") [data-bk="stack"]`); await S.waitForSelector('[data-bk="make-inv"]');
@@ -517,9 +517,48 @@ const gotIt = (page) => page.waitForSelector(".gotit .gt", { timeout: 8000 }).th
   const bobP = await q1("select is_vip, vip_limit_cents from profiles where handle = 'bob'");
   ok(bobP.is_vip && bobP.vip_limit_cents === 15000, "the seller makes Bob a gold star VIP with a $150 limit");
   ok((await S.textContent("#main")).includes("Love the new site!"), "feedback shows up in the seller's inbox");
-  await S.fill("#imp", "newfan, C3, 12.00, 1990 Upper Deck=12");
+  const imp = (h) => q1(`select spot, total_cents, cards, started_on::text as started, paid from imported_stacks where x_handle = '${h}' order by created_at desc limit 1`);
+  const check = async (text) => { await S.fill("#imp", text); await S.click('[data-bk="imp-check"]'); await S.waitForSelector("#imp-plan > *"); return S.textContent("#imp-plan"); };
+  await check("newfan, C3, 12.00, 1990 Upper Deck=12"); ok(!(await imp("newfan")), "checking rows changes nothing");
   await S.click('[data-bk="import"]'); await S.waitForTimeout(700);
-  ok((await q1("select spot, total_cents, cards from imported_stacks where x_handle = 'newfan'")).total_cents === 1200, "pasting a tracker row imports an open X stack");
+  ok((await imp("newfan")).total_cents === 1200 && (await imp("newfan")).cards[0].cents === 1200, "pasting a tracker row imports an open X stack");
+  let plan = await check('Buyer name,Started,Stack spot,"What they paid","Still needed for free shipping"\n@HeldFan,11/3/2026,c9,"$42.50",$32.50\nhttps://x.com/OtherFan,Nov 5 2026,C10,"1,000.00",0');
+  ok(plan.includes("2 rows ready") && plan.includes("$42.50") && plan.includes("$32.50") && plan.includes("11/3/2026") && plan.includes("2/1/2027"), "a held-stack list with its own column names and order is read, with what's left and the last day");
+  await S.screenshot({ path: path.join(__dirname, "shot-import-check.png"), fullPage: true });
+  await S.click('[data-bk="import"]'); await S.waitForTimeout(700);
+  ok((await imp("heldfan")).spot === "C9" && (await imp("heldfan")).total_cents === 4250 && (await imp("heldfan")).started === "2026-11-03" && (await imp("otherfan")).total_cents === 100000, "held stacks keep their spot, amount and start date");
+  plan = await check("x_handle\tspot\tpaid\tdays left\ndayfan\tD1\t20\t60");
+  ok(plan.includes("$55.00") && plan.includes("1 row ready"), "a days-left column becomes a start date, never dollars");
+  ok((await check("x_handle, paid, started\nabc, forty, 13/45/2026")).includes("isn’t a dollar amount"), "typos are pointed out before anything runs");
+  ok((await check("x_handle, spot, still needed\nabc, D2, 88")).includes("Is that days instead of dollars?"), "a number too big to be dollars is questioned");
+  // spots: by hand, erase, undo, import onto existing buyers
+  const bobSpot = async () => (await q1("select spot from profiles where handle = 'bob'")).spot, wasBob = await bobSpot();
+  await S.fill('tr:has-text("bob") .bspot', "q7"); await S.press('tr:has-text("bob") .bspot', "Tab"); await S.waitForTimeout(700); ok((await bobSpot()) === "Q7", "a buyer's spot can be changed by hand");
+  await S.click('[data-bk="spots-ask"]'); ok((await S.textContent(".askbox")).includes("Erase all") && (await bobSpot()) === "Q7", "erasing spots asks first");
+  await S.click('[data-bk="spots-erase"]'); await S.waitForTimeout(700);
+  ok((await q1("select count(*)::int as n from profiles where spot is not null")).n === 0 && (await q1("select count(*)::int as n from stacks where status = 'open' and code <> ''")).n === 0, "erase clears every spot and the stack # on open stacks");
+  await S.click('[data-bk="spots-undo"]'); await S.waitForTimeout(700); ok((await bobSpot()) === "Q7", "the last erase can be undone");
+  await check("x_handle, spot\ndanx, R2"); await S.click('[data-bk="import"]'); await S.waitForTimeout(700);
+  ok((await q1("select spot from profiles where x_handle = 'danx'")).spot === "R2" && (await q1("select s.code from stacks s join profiles p using (user_id) where p.x_handle = 'danx' and s.status = 'open'")).code === "R2", "importing a spot moves a buyer who already has an account");
+  { const was = S.viewportSize(); await S.setViewportSize({ width: 390, height: 844 }); await S.waitForTimeout(200); ok(await S.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), "the Buyers tab fits a phone"); await S.locator("#impbox").scrollIntoViewIfNeeded(); await S.screenshot({ path: path.join(__dirname, "shot-import-phone.png") }); await S.setViewportSize(was); }
+
+  // closing out finished stacks
+  await S.click('[data-act="tab"][data-tab="stacks"]'); await S.waitForSelector(".pick");
+  const count0 = await S.locator(".pick").count(), money0 = await S.textContent(".boxstats"), inv0 = (await q1("select count(*)::int as n from invoices")).n;
+  await S.check("#pickall"); ok((await S.textContent("#pickbar")).includes(count0 + " stack"), "one tick selects every stack shown");
+  await S.click('[data-bk="ask-close"]'); ok((await S.textContent(".askbox")).includes("close them out?") && (await q1("select count(*)::int as n from stacks where status = 'closed'")).n === 0, "closing out asks first");
+  await S.screenshot({ path: path.join(__dirname, "shot-closeout.png"), fullPage: true });
+  await S.click('[data-bk="ask-no"]'); await S.uncheck("#pickall"); await S.check('tr:has-text("ann") .pick'); await S.click('[data-bk="ask-close"]'); await S.click('[data-bk="do-close"]'); await S.waitForTimeout(800);
+  const annClosed = (await q1(`select count(*)::int as n from stacks where user_id = '${annId}' and status = 'closed'`)).n;
+  ok(annClosed === 1 ? (await S.locator(".pick").count()) === count0 - 1 && (await S.textContent(".boxstats")) !== money0 : (await S.locator(".pick").count()) === count0, "a closed stack leaves the list and the totals (a buyer with live claims is left open)");
+  await q1("update claims set status = 'lost' where status = 'active' returning 1 as x");
+  await S.check("#pickall"); await S.click('[data-bk="ask-close"]'); await S.click('[data-bk="do-close"]'); await S.waitForTimeout(900);
+  ok((await S.locator(".pick").count()) === 0 && /^\$0\.00 claimed\$0\.00 paid\$0\.00 owed/.test(await S.textContent(".boxstats")), "closing them all takes the totals to zero");
+  ok((await q1("select count(*)::int as n from invoices")).n >= inv0 && (await q1("select count(*)::int as n from invoices where status in ('draft','sent')")).n === 0, "every invoice is kept, marked paid");
+  await S.click('[data-bk="sfilter"][data-f="closed"]'); ok((await S.locator('[data-bk="stack-reopen"]').count()) === count0, "History lists every closed stack");
+  await S.click(`tr:has-text("ann") [data-bk="stack"]`); await S.waitForSelector(".invbox"); ok((await S.textContent("#main")).includes("closed out") && (await S.locator('[data-bk="forfeit"]').count()) === 0, "a closed stack still opens with its cards and invoices");
+  await S.click('[data-bk="stacks-back"]'); await S.waitForSelector('[data-bk="stack-reopen"]'); await S.click(`tr:has-text("ann") [data-bk="stack-reopen"]`); await S.waitForTimeout(700);
+  ok((await q1(`select status from stacks where user_id = '${annId}'`)).status === "open", "a stack closed by mistake can be reopened");
 
   // settings: choose what buyers see
   await S.click('[data-act="tab"][data-tab="settings"]'); await S.waitForSelector('input[name="shopmode"][value="both"]');

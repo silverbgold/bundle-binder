@@ -32,6 +32,8 @@ For anyone (person or AI) working on Brick Room at the same time. Pull before yo
 
 - Dec 24: `web/test-cards/` holds pictures for test sales. A test sale's `discord_posts` and `alert_events` rows are added as already sent, so nothing is announced.
 
+- Dec 27: `supabase/round3.sql` runs after round2.sql and now holds `open_stack_for`, `admin_stacks` and `ensure_profile`. New for sellers: close out several stacks at once (Stacks > History keeps them), erase or undo stacking spots, and import spots and held stacks with a start date. Only the owners press those buttons: please don't close stacks, erase spots or import anything for them.
+
 ## For the owner to decide
 - Proofreading notes 6 and 7 (terms wording), 5, 11 and 12 (payment names, branding). Nobody change these without the owner.
 

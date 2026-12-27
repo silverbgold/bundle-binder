@@ -113,7 +113,7 @@ screen (sidebar on computers, top bar on phones). Boards refresh every 3 seconds
 browser notification if allowed). Buyers pick 4 / 6 / 9 / 16 cards per screen; swipe between pages and boards; flip a card to
 see its back; optional quick claim buttons on big cards.
 
-**Rules (all enforced in the database; `supabase/round2.sql` holds the current versions and runs last):** claim styles are
+**Rules (all enforced in the database; `supabase/round2.sql` then `supabase/round3.sql` hold the current versions and run last):** claim styles are
 Full, A & B, A B & C, or A B C and Cleanup. A > B > C > Cleanup; same letter → earliest claim. Cleanup (letter `K`) covers every
 card on the board without an A, B or C at close. Claims lock right away and can be outbid until close. The old `split` style
 (C = cleanup, D = one card) stays for finished sales. Sales close at their close time by themselves (11:59 PM ET on day 3 by default): winners are set,
@@ -128,8 +128,11 @@ boards preview, publish now or save draft, duplicate a sale, download board imag
 for unwon cards, archive details + private storage location per card; the stack dashboard (stack #, username, cards, total,
 invoice sent, paid, requesting shipping, owed; filters), review / edit / send invoices, mark paid, deposit paid, mark shipped,
 stack-ditcher forfeit (voids invoices, keeps the deposit, returns cards to the archive, blocks the buyer), printable packing
-list by stacking spot, CSV export; buyers with gold star VIP toggle and limit, block, paste-in import of open X stacks
-(`x_handle, spot, total, label=price; …`), and the feedback inbox. Sellers and events (multi-seller sales) are in Settings.
+list by stacking spot, CSV export; buyers with gold star VIP toggle and limit, block, editable stacking spots, and the feedback inbox. Tick several stacks (or all)
+to mark them paid or mark paid and close out; closed stacks leave the totals and stay under Stacks > History, where they can be reopened.
+Owners can erase every stacking spot (with undo and a history) and import spots and held stacks by X handle: columns `x_handle`, `spot`,
+`paid`, `still needed` (dollars, not days), `days left`, `started`, `cards` (`label=price; …`), in any order, checked before anything changes.
+Importing a handle again replaces its amount. A column that isn't in the list is left alone. Sellers and events (multi-seller sales) are in Settings.
 
 **Things to set up in your accounts** (not code):
 1. **Email sign-up:** Supabase's built-in email sender only sends a few emails an hour. Either set up your own SMTP
