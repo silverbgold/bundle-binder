@@ -34,7 +34,7 @@ For anyone (person or AI) working on Brick Room at the same time. Pull before yo
 
 - Dec 27: `supabase/round3.sql` runs after round2.sql and now holds `open_stack_for`, `admin_stacks` and `ensure_profile`. New for sellers: close out several stacks at once (Stacks > History keeps them), erase or undo stacking spots, and import spots and held stacks with a start date. Only the owners press those buttons: please don't close stacks, erase spots or import anything for them.
 
-- Dec 27: bounty cards are built in `supabase/round4.sql` (runs after round3.sql; it now holds `admin_close_stacks` and `wants_email`). Please don't run it on the live database: the cloud session applies it, then publishes the site.
+- Dec 27: bounty cards are live (`supabase/round4.sql`, runs after round3.sql; it now holds `admin_close_stacks` and `wants_email`). A new stack sale from binder pages has one grid picker for every photo.
 
 ## For the owner to decide
 - Proofreading notes 6 and 7 (terms wording), 5, 11 and 12 (payment names, branding). Nobody change these without the owner.

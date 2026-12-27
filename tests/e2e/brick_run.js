@@ -312,7 +312,13 @@ const gotIt = (page) => page.waitForSelector(".gotit .gt", { timeout: 8000 }).th
   await S.fill('[data-wz="name"]', "Page test drop"); await S.fill('[data-wz="opens"]', openET);
   await S.click('[data-bk="layout"][data-v="page"]');
   ok((await S.locator('[data-wz="per"]').count()) === 0 && (await S.locator('[data-wz="pairs"]').count()) === 0, "binder-page mode hides cards-per-board and front/back pairing");
-  await S.setInputFiles("#bk-files", pagePhotos);
+  const grids = () => S.$$eval('[data-pg="grid"]', (l) => l.map((x) => x.value).join()), settled = () => S.waitForFunction(() => document.querySelectorAll(".pgcard").length === 2 && !document.querySelector(".pgwait"), null, { timeout: 15000 });
+  await S.selectOption('[data-pg="grid-all"]', "4x4"); await S.setInputFiles("#bk-files", pagePhotos); await settled();
+  ok((await grids()) === "4x4,4x4", "a grid chosen before uploading is used on every photo");
+  await S.selectOption('[data-pg="grid"][data-i="1"]', "2x2"); await S.waitForTimeout(300); await settled();
+  ok((await grids()) === "4x4,2x2" && (await S.inputValue('[data-pg="grid-all"]')) === "4x4", "one photo can still have its own grid");
+  { const was = S.viewportSize(); await S.setViewportSize({ width: 390, height: 844 }); await S.locator('[data-pg="grid-all"]').scrollIntoViewIfNeeded(); await S.waitForTimeout(200); await S.screenshot({ path: path.join(__dirname, "shot-grid-phone.png") }); await S.setViewportSize(was); }
+  await S.selectOption('[data-pg="grid-all"]', "3x3"); await S.waitForTimeout(300); await settled(); ok((await grids()) === "3x3,3x3", "changing it after uploading updates them all at once");
   await S.waitForFunction(() => document.querySelectorAll(".pgbox").length === 18 && !document.querySelector(".pgwait"), null, { timeout: 15000 });
   ok((await S.textContent("#main")).includes("2 photos → 2 boards, 18 cards"), "two page photos become 2 boards of 9 cards, numbered 1–18 on the photos");
   await S.click('[data-bk="save-sale"]');

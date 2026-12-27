@@ -130,6 +130,7 @@
     pg.loading = false;
     if (K.view === "create" && K.wiz && K.wiz.pages.indexOf(pg) >= 0) renderWizard();
   }
+  function gridOpts(x) { return [[2, 2], [2, 3], [3, 3], [3, 4], [4, 4], [4, 5], [5, 5]].map(function (g) { return '<option value="' + g[0] + 'x' + g[1] + '"' + (x.rows === g[0] && x.cols === g[1] ? ' selected' : '') + '>' + g[0] + ' × ' + g[1] + '</option>'; }).join(""); }
   function pagesHTML() {
     var w = K.wiz, n = 0, total = w.pages.reduce(function (t, pg) { return t + (pg.boxes ? pg.boxes.length : 0); }, 0);
     return '<div class="row2"><b>' + w.pages.length + ' photo' + (w.pages.length === 1 ? '' : 's') + ' → ' + w.pages.length + ' board' + (w.pages.length === 1 ? '' : 's') + ', ' + total + ' cards</b><span class="note">Each photo is a board. Check the boxes sit on the cards; numbers follow this order.</span></div>'
@@ -138,7 +139,7 @@
         return '<div class="pgcard"><div class="bpvh">Board ' + (i + 1) + (boxes.length ? ' · cards ' + (start + 1) + '–' + (start + boxes.length) : '') + '</div>'
           + '<div class="pgimg"><img src="' + pg.url + '" alt="Board ' + (i + 1) + ' photo">' + (pg.W ? boxes.map(function (b, k) { return '<span class="pgbox" style="left:' + (b.x / pg.W * 100) + '%;top:' + (b.y / pg.H * 100) + '%;width:' + (b.w / pg.W * 100) + '%;height:' + (b.h / pg.H * 100) + '%"><i>' + (start + k + 1) + '</i></span>'; }).join("") : '') + (pg.loading || !pg.boxes ? '<span class="pgwait">Finding cards…</span>' : '') + '</div>'
           + (pg.err ? '<p class="warn">' + esc(pg.err) + '</p>' : '')
-          + '<div class="pbtns"><label class="note">Grid <select data-pg="grid" data-i="' + i + '">' + [[2, 2], [2, 3], [3, 3], [3, 4], [4, 4], [4, 5], [5, 5]].map(function (g) { return '<option value="' + g[0] + 'x' + g[1] + '"' + (pg.rows === g[0] && pg.cols === g[1] ? ' selected' : '') + '>' + g[0] + ' × ' + g[1] + '</option>'; }).join("") + '</select></label>'
+          + '<div class="pbtns"><label class="note">Grid <select data-pg="grid" data-i="' + i + '">' + gridOpts(pg) + '</select></label>'
           + (window.BBSplit ? '<button class="btn sm" data-bk="pg-adjust" data-i="' + i + '">Adjust boxes</button>' : '')
           + '<button class="btn sm" data-bk="pg-mv" data-i="' + i + '" data-d="-1" aria-label="Move earlier">‹</button><button class="btn sm" data-bk="pg-mv" data-i="' + i + '" data-d="1" aria-label="Move later">›</button><button class="btn sm danger" data-bk="pg-rm" data-i="' + i + '" aria-label="Remove">✕</button></div></div>';
       }).join("") + '</div><div id="bk-split"></div>';
@@ -170,9 +171,10 @@
       + (K.events.length ? '<label class="field">Event<select data-wz="event_id"><option value="">No event</option>' + K.events.map(function (s) { return '<option value="' + s.id + '"' + (w.event_id === s.id ? ' selected' : '') + '>' + esc(s.name) + (s.tag ? ' ' + esc(s.tag) : '') + '</option>'; }).join("") + '</select></label>' : '')
       + '</div>'
       + '<h3>Card photos</h3><div class="seg wide" role="group" aria-label="Photo type"><button data-bk="layout" data-v="single" aria-pressed="' + (w.layout !== "page") + '">One card per photo</button><button data-bk="layout" data-v="page" aria-pressed="' + (w.layout === "page") + '">Binder pages (each photo is a board)</button></div>'
+      + (w.layout === "page" ? '<label class="field" style="max-width:320px">Grid for every photo (rows × columns)<select data-pg="grid-all">' + gridOpts(w) + '</select></label>' : '')
       + '<div class="drops"><div class="drop" id="bk-drop" tabindex="0" role="button"><b>Upload a folder or many scans</b><br><span class="note">Drop files here, or choose:</span><span class="dropbtns"><button class="btn sm" data-bk="pick-folder">Choose folder</button><button class="btn sm" data-bk="pick-files">Choose files</button></span></div></div>'
       + '<input type="file" id="bk-folder" webkitdirectory directory multiple hidden><input type="file" id="bk-files" accept="image/*" multiple hidden>'
-      + (w.layout === "page" ? '<p class="note">Photograph each binder page or gridded board straight on. Every card on it becomes a spot buyers tap; the photo is the board.</p>'
+      + (w.layout === "page" ? '<p class="note">Photograph each binder page or gridded board straight on. Every card on it becomes a spot buyers tap; the photo is the board. If one page is different, change just that one under its photo.</p>'
         + (w.pages.length ? pagesHTML() : '<p class="note">No photos yet.</p>')
         : '<label class="autoread"><input type="checkbox" data-wz="pairs"' + (w.pairs ? ' checked' : '') + '> Front and back scans (file 1 front, file 2 back, and so on)</label>'
         + (w.items.length ? itemsHTML() : '<p class="note">No scans yet.</p>'))
@@ -730,7 +732,11 @@
       return;
     }
     if (t.id === "bk-folder" || t.id === "bk-files") { addFiles(t.files); t.value = ""; return; }
-    if (t.getAttribute && t.getAttribute("data-pg") === "grid" && w) { var g = t.value.split("x"), pg = w.pages[+t.getAttribute("data-i")]; if (pg) { w.rows = +g[0]; w.cols = +g[1]; findOnPage(pg, +g[0], +g[1]); } return; }
+    if (t.getAttribute && t.getAttribute("data-pg") === "grid" && w) { var g = t.value.split("x"), pg = w.pages[+t.getAttribute("data-i")]; if (pg) findOnPage(pg, +g[0], +g[1]); return; }
+    if (t.getAttribute && t.getAttribute("data-pg") === "grid-all" && w) {   // every photo already added, and any added later. Ones already on this grid keep their adjusted boxes
+      var ga = t.value.split("x"); w.rows = +ga[0]; w.cols = +ga[1];
+      w.pages.forEach(function (pg) { if (pg.rows !== w.rows || pg.cols !== w.cols) { if (pg.loading) { pg.rows = w.rows; pg.cols = w.cols; } else findOnPage(pg, w.rows, w.cols); } }); return;
+    }
     if (t.name === "shopmode") { await X().saveSettings({ shop_mode: t.value }); toast(t.value === "brick" ? "Buyers now see Brick Builder." : t.value === "bundles" ? "Buyers now see the bundle shop." : "Buyers choose between Brick Builder and the bundle shop."); X().render(); return; }
     if (t.classList && t.classList.contains("btgiven")) { var bg = await X().sb.rpc("admin_bounty_given", { p_id: t.getAttribute("data-id"), p_given: t.checked }); if (bg.error) { t.checked = !t.checked; toast(bg.error.message); } else toast(t.checked ? "Marked sent. The buyer sees it too." : "Marked not sent."); return; }
     if (t.id === "pickall") { document.querySelectorAll(".pick").forEach(function (c) { c.checked = t.checked; K.sel[c.getAttribute("data-id")] = t.checked; }); K.ask = null; drawBar(); return; }
