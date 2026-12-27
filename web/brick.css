@@ -140,6 +140,7 @@ button.salecard:hover,.storecard:hover,.bthumb:hover{transform:translateY(-3px);
 @keyframes slam{from{transform:scale(2.2) rotate(-6deg);opacity:0}}
 @keyframes fadein{from{opacity:0}}
 .fly{position:fixed;z-index:90;border-radius:8px;pointer-events:none;object-fit:cover}
+.toast.win{background:#ffd76a;color:#2a1a00;font-weight:700}
 .toast.alert{background:var(--bad);color:#200a0c;font-weight:700}
 
 /* my stack */
@@ -257,3 +258,9 @@ button.salecard:hover,.storecard:hover,.bthumb:hover{transform:translateY(-3px);
 .alertlist .grow{flex:1;min-width:0} .alertlist .grow>span{display:block;font-size:13.5px} .alertlist small{color:var(--muted);font-size:12px} .alertlist .btn{flex:none}
 .flipwrap .znav{position:absolute;top:50%;margin-top:-28px;width:44px;height:56px;z-index:3;background:rgb(7 8 12 / .82)} .cprev{left:-22px} .cnext{right:-22px}
 @media (max-width:720px){.flipwrap .znav{display:block}}
+
+/* bounty cards */
+.bty{position:absolute;right:4px;top:4px;z-index:2;width:22px;height:22px;border-radius:50%;display:grid;place-items:center;font-size:13px;line-height:1;background:#ffd76a;color:#2a1a00;box-shadow:0 0 0 2px rgb(5 6 9 / .8)}
+.bspot .bty,.bcell .bty{width:15px;height:15px;font-size:10px;right:2px;top:2px}
+.btyline{margin:0;padding:9px 11px;border:1px solid #ffd76a;border-radius:9px;color:#ffd76a} .btyline small{display:block;color:var(--muted);margin-top:2px}
+.btyicon{display:grid;place-items:center;font-size:22px;color:#ffd76a}

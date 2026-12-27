@@ -117,12 +117,17 @@
       B.brick.claims = B.brick.claims.filter(function (k) { return k.cleanup || k.state !== "bumped" || best[k.card_id] === k; });   // one row per bumped card
       if (r.data.server_now) B.offset = Date.parse(r.data.server_now) - Date.now();
       detectOutbid(prev, B.brick);
+      if (!B.bounties || B.brick.alerts_unread > ((prev && prev.alerts_unread) || 0)) await loadBounties();
     }
   }
   async function loadBoard() {
     if (!B.sale) return;
+    if (B.bountyFor !== B.sale.id || Date.now() - B.bountyAt > 20000) {   // cards with a prize the seller chose to show
+      var sid = B.sale.id; B.bountyAt = Date.now(); if (B.bountyFor !== sid) B.bounty = {}; B.bountyFor = sid;
+      var rb = await sb.rpc("sale_bounties", { p_sale: sid }); if (!rb.error && B.bountyFor === sid) { B.bounty = {}; (rb.data || []).forEach(function (x) { B.bounty[x.card_id] = x; }); }
+    }
     var r = await sb.rpc("brick_board", { p_sale: B.sale.id });
-    if (r.error) return;
+    if (r.error || !B.sale) return;
     B.cards = r.data || [];
     if (B.cards[0]) B.offset = Date.parse(B.cards[0].server_now) - Date.now();
     var map = {}; B.boards = [];
@@ -133,6 +138,22 @@
   // a board made from one photo (a binder page): the photo itself, with each card as a tap spot
   function spotStyle(c) { var b = BBCrop.parse(c.front); return 'left:' + (b.x * 100).toFixed(2) + '%;top:' + (b.y * 100).toFixed(2) + '%;width:' + (b.w * 100).toFixed(2) + '%;height:' + (b.h * 100).toFixed(2) + '%'; }
   function photoMode(b) { return !!(b && b.photo) && B.zview !== "cards"; }
+  // prizes this buyer has won. A new one pops up once on this device
+  async function loadBounties() {
+    var r = await sb.rpc("my_bounties"); if (r.error) return;
+    B.bounties = r.data || []; var key = "bounties" + (B.profile ? B.profile.user_id : ""), seen = (ls(key) || "").split(","), fresh = B.bounties.filter(function (x) { return seen.indexOf(x.id) < 0; });
+    if (!fresh.length) return;
+    ls(key, B.bounties.map(function (x) { return x.id; }).join(","));
+    var msg = "★ You won a bounty! " + fresh.map(function (x) { return x.prize + " (card #" + x.num + ")"; }).join(", ") + ". See it in My Stack.";
+    setTimeout(function () { toast(msg, "win"); buzz(); try { if (window.Notification && Notification.permission === "granted" && document.hidden) new Notification("You won a bounty", { body: msg }); } catch (e) {} }, 1700);   // after YOU GOT IT!
+    if (B.tab === "stack") renderMain();
+  }
+  function bountyList() {
+    var l = B.bounties || []; if (!l.length) return '';
+    return '<h3 class="sub">Bounties you won (' + l.length + ')</h3><div class="clist2">' + l.map(function (x) {
+      var st = x.credit_cents ? (x.left_cents <= 0 ? "Used on your invoice" : x.left_cents < x.credit_cents ? money(x.left_cents) + " left for your next invoice" : "Comes off your next invoice") : x.given ? "Sent" : "On its way from the seller";
+      return '<div class="crow"><span class="thumb btyicon">★</span><span class="grow"><b>' + esc(x.prize) + '</b><small>Card #' + x.num + ' · ' + esc(x.sale) + '</small></span><span class="chip ok">' + st + '</span></div>'; }).join("") + '</div>';
+  }
   function detectOutbid(prev, next) {
     if (!prev || !next) return;
     var was = {}; (prev.claims || []).forEach(function (k) { was[k.id] = k.state; });
@@ -343,7 +364,9 @@
   }
   function heldBy(c) { return c.status === "open" ? c.lead_letter : c.status === "archive" ? "" : c.win_letter || ""; }
   function cardClass(c) { var x = tier(B.sale, heldBy(c)); return "st-" + cardState(c)[0] + (x ? " t-" + x : ""); }
-  function marks(c) { var st = cardState(c)[0]; return mark(B.sale, heldBy(c)) + (st === "mine" ? '<em class="you">Yours</em>' : st === "bumped" ? '<em class="you out">Bumped</em>' : ''); }
+  function bountyOf(c) { return B.bounty && B.bounty[c.card_id]; }
+  function star(c) { return bountyOf(c) ? '<span class="bty" title="Bounty card">★</span>' : ''; }
+  function marks(c) { var st = cardState(c)[0]; return star(c) + mark(B.sale, heldBy(c)) + (st === "mine" ? '<em class="you">Yours</em>' : st === "bumped" ? '<em class="you out">Bumped</em>' : ''); }
   function cleanupOn(b) { return !!(b.cards[0] && b.cards[0].board_c_handle); }
   function cleanupStrip(b) { return cleanupOn(b) ? '<span class="kstrip">CLEANUP INITIATED' + (b.cards[0].board_c_mine ? ' · YOURS' : '') + '</span>' : ''; }
   function tileHTML(c, big) {
@@ -351,7 +374,7 @@
     var quick = big && B.quick && open && B.session && st[0] !== "mine" && st[0] !== "taken";
     return '<div class="ctile ' + cardClass(c) + '" data-card="' + c.card_id + '"><button class="cimg" data-act="card" data-id="' + c.card_id + '" aria-label="Card ' + c.num + ', ' + esc(st[1]) + '">'
       + (c.front ? pic(c.front, "", "cover") : '<span class="noimg">#' + c.num + '</span>')
-      + '<span class="cnum">' + c.num + '</span>' + mark(s, heldBy(c)) + '</button><span class="cstate">' + esc(st[1]) + '</span>'
+      + '<span class="cnum">' + c.num + '</span>' + star(c) + mark(s, heldBy(c)) + '</button><span class="cstate">' + esc(st[1]) + '</span>'
       + (quick ? '<div class="qbtns">' + lettersOf(s).map(function (l) { return '<button class="qb" data-act="pick" data-id="' + c.card_id + '" data-l="' + l + '"' + (allowed(c, l) ? '' : ' disabled') + '>' + (l === "K" ? "Clean" : lname(s, l)) + '<small>' + cents(letterPrice(s, l)) + '</small></button>'; }).join("") + '</div>' : '')
       + '</div>';
   }
@@ -367,8 +390,8 @@
       if (B.unseen && !fresh(b)) return "";
       var mine = b.cards.filter(function (x) { return cardState(x)[0] === "mine"; }).length, bumped = b.cards.filter(function (x) { return cardState(x)[0] === "bumped"; }).length;
       return '<div class="bwrap' + (done[b.id] ? ' done' : '') + '"><button class="bthumb" data-act="board" data-i="' + i + '" style="--c:' + cols(s.per_board) + '">' + cleanupStrip(b)
-        + (b.photo ? '<span class="bphoto" style="aspect-ratio:' + b.photo.r + '"><img src="' + esc(imgUrl(b.photo.src)) + '" alt="Board ' + b.num + ' photo" loading="lazy">' + b.cards.map(function (x) { return '<span class="bspot ' + cardClass(x) + '" style="' + spotStyle(x) + '"><i>' + x.num + '</i>' + mark(s, heldBy(x)) + '</span>'; }).join("") + '</span>'
-          : '<span class="bgrid">' + b.cards.map(function (x) { return '<span class="bcell ' + cardClass(x) + '">' + (x.front ? pic(x.front, "", "cover") : '') + '<i>' + x.num + '</i>' + mark(s, heldBy(x)) + '</span>'; }).join("") + '</span>')
+        + (b.photo ? '<span class="bphoto" style="aspect-ratio:' + b.photo.r + '"><img src="' + esc(imgUrl(b.photo.src)) + '" alt="Board ' + b.num + ' photo" loading="lazy">' + b.cards.map(function (x) { return '<span class="bspot ' + cardClass(x) + '" style="' + spotStyle(x) + '"><i>' + x.num + '</i>' + star(x) + mark(s, heldBy(x)) + '</span>'; }).join("") + '</span>'
+          : '<span class="bgrid">' + b.cards.map(function (x) { return '<span class="bcell ' + cardClass(x) + '">' + (x.front ? pic(x.front, "", "cover") : '') + '<i>' + x.num + '</i>' + star(x) + mark(s, heldBy(x)) + '</span>'; }).join("") + '</span>')
         + '<span class="blabel">Board ' + b.num + (seen[b.id] ? ' <span class="eye" role="img" aria-label="You opened this board" title="You opened this board">' + EYE + '</span>' : '') + (mine ? ' · <b class="okc">' + mine + ' yours</b>' : '') + (bumped ? ' · <b class="badc">' + bumped + ' bumped</b>' : '') + '</span></button>'
         + '<label class="viewed"><input type="checkbox" data-done="' + b.id + '"' + (done[b.id] ? ' checked' : '') + '> Mark as viewed</label></div>';
     }).join("") + '</div>';
@@ -450,6 +473,7 @@
       + '<button class="znav cprev" data-act="cprev" aria-label="Previous card"' + (B.cards[0] === c ? ' disabled' : '') + '>‹</button><button class="znav cnext" data-act="cnext" aria-label="Next card"' + (B.cards[B.cards.length - 1] === c ? ' disabled' : '') + '>›</button></div>'
       + '<div class="minfo"><div class="row2"><b>Card #' + c.num + ' · board ' + b.num + '</b><button class="btn sm" data-act="flip">' + (flipped ? 'Show front' : 'Flip to back') + '</button></div>'
       + (c.title ? '<p class="note">' + esc(c.title) + '</p>' : '')
+      + (bountyOf(c) ? '<p class="btyline">★ Bounty card: <b>' + esc(bountyOf(c).prize) + '</b><small>' + (bountyOf(c).won ? 'Already won.' : 'Goes to whoever claims it at full price, or whoever wins it when the sale closes.') + '</small></p>' : '')
       + '<p class="leadline st-' + st[0] + '">' + (c.lead_letter ? (c.lead_mine ? 'You’re leading with <b>' + lname(s, c.lead_letter) + '</b>' : 'Top claim: <b>' + lname(s, c.lead_letter) + '</b> by @' + esc(c.lead_handle || "")) : 'No claims yet.') + (st[0] === "bumped" ? ' You were bumped, but you still have a chance.' : '') + (c.board_c_handle && !isCleanup(s, c.lead_letter) ? ' · Cleanup on this board: @' + esc(c.board_c_handle) : '') + '</p>';
     if (B.modal.step === "signin") h += '<p class="note">Sign in to claim this card.</p><button class="btn primary big" data-act="tab" data-tab="account">Sign in or create an account</button>';
     else if (s.state !== "open") h += '<p class="note">' + (s.state === "closed" ? 'This sale has closed.' : 'This sale opens ' + esc(etTime(s.opens_at)) + '.') + '</p>';
@@ -521,6 +545,7 @@
     if (lost.length) h += '<h3 class="sub">Taken by someone else (' + lost.length + ')</h3><p class="note">Someone has the top claim, so these can’t be raised.</p><div class="clist2">' + lost.map(function (k) { return claimRow(k, true); }).join("") + '</div>';
     if (full.length) h += '<h3 class="sub">Full claim (' + full.length + ')</h3><p class="note">Nobody can beat these.</p><div class="clist2">' + full.map(function (k) { return claimRow(k, false); }).join("") + '</div>';
     if (leading.length || !full.length) h += '<h3 class="sub">Leading now (' + leading.length + ')</h3>' + (leading.length ? '<div class="clist2">' + leading.map(function (k) { return claimRow(k, false); }).join("") + '</div>' : '<p class="empty">No live claims. Head to Open Stacks to start building.</p>');
+    h += bountyList();
     var won = st ? st.won : [], items = st ? st.items : [];
     if (won.length || items.length) h += '<h3 class="sub">In your Brick (' + (won.length + items.length) + ')</h3><div class="clist2">' + won.map(function (w) { return '<div class="crow"><span class="thumb">' + (w.front ? pic(w.front, "", "cover") : '') + '</span><span class="grow"><b>#' + w.num + (w.title ? ' · ' + esc(w.title) : '') + '</b><small>' + esc(w.sale) + ' · board ' + w.post + '</small></span><span class="chip ok">' + (w.letter === "L" ? "Leftover" : w.letter === "K" ? "Won · Cleanup" : "Won · " + esc(w.letter)) + '</span><span class="price">' + money(w.cents) + '</span></div>'; }).join("")
       + items.map(function (i) { return '<div class="crow"><span class="thumb"></span><span class="grow"><b>' + esc(i.label) + '</b><small>From your X stack' + (i.paid ? ' · paid ahead' : '') + '</small></span><span class="price">' + money(i.cents) + '</span></div>'; }).join("") + '</div>';
@@ -627,7 +652,7 @@
   }
 
   /* ---------- alerts ---------- */
-  var ALERTS = [["new_sale", "A new stack sale is posted"], ["soon", "A sale is an hour from opening"], ["invoice", "An invoice is ready"], ["claims", "I win cards or get outbid"]];
+  var ALERTS = [["new_sale", "A new stack sale is posted"], ["soon", "A sale is an hour from opening"], ["invoice", "An invoice is ready"], ["claims", "I win cards or a bounty, or get outbid"]];
   function alertsHTML() {
     var w = (B.profile && B.profile.prefs && B.profile.prefs.alerts) || {}, list = B.alerts;
     return '<h2 class="sec">Alerts</h2><div class="acct"><section class="panel"><h3>Email me when</h3><div class="alertopts">'
@@ -638,9 +663,9 @@
   }
   function alertList(list) {
     if (!list) return '<p class="note">Loading…</p>';
-    if (!list.length) return '<p class="note">Nothing yet. New sales, invoices, wins and outbids show up here.</p>';
+    if (!list.length) return '<p class="note">Nothing yet. New sales, invoices, wins, bounties and outbids show up here.</p>';
     return '<ul class="alertlist">' + list.map(function (x) {
-      var go = x.kind === "invoice" ? '<button class="btn sm" data-act="tab" data-tab="account">See invoice</button>' : x.kind === "won" ? '<button class="btn sm" data-act="tab" data-tab="stack">My Stack</button>'
+      var go = x.kind === "invoice" ? '<button class="btn sm" data-act="tab" data-tab="account">See invoice</button>' : x.kind === "won" || x.kind === "bounty" ? '<button class="btn sm" data-act="tab" data-tab="stack">My Stack</button>'
         : x.sale_id && B.sales.some(function (s) { return s.id === x.sale_id && s.state === "open"; }) ? (x.card_id ? '<button class="btn sm" data-act="goto" data-sale="' + x.sale_id + '" data-card="' + x.card_id + '">See card</button>' : '<button class="btn sm" data-act="alert-sale" data-id="' + x.sale_id + '">Open sale</button>') : '';
       return '<li class="' + (x.read_at ? '' : 'new') + '"><span class="grow"><b>' + esc(x.title) + '</b><span>' + esc(x.body) + '</span><small>' + new Date(x.created_at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) + '</small></span>' + go + '</li>'; }).join("") + '</ul>';
   }
@@ -658,6 +683,7 @@
       ["What do the letters mean?", "A is the top claim and nobody can beat it. B is next: only an A beats it. C claims one card, and an A or B beats it. Some sales also have a Cleanup: you get every card left on that board without an A, B or C when the sale closes, at the lowest price each. A sale can offer just A and B, or one full price. You see each letter’s price before you claim, and with the same letter the first tap wins."],
       ["What do the colors mean?", "Blacked out with an X: taken with an A or a full claim. Orange border: B. Green border: C. Purple border: part of a cleanup. No border: nobody has claimed it yet."],
       ["What if I get outbid?", "You get an alert and the claim comes off your total. If it was anything but an A, you still have a chance: open the card and tap a higher letter before the sale closes. Choose which alerts you also get by email in the Alerts tab."],
+      ["What’s a bounty card?", "A card with a prize attached, like stack credit or a mystery pack. The first buyer to claim it at full price (an A, or a full claim) wins the prize right away. If nobody does, it goes to whoever wins the card when the sale closes. Some are marked with a ★ and some are a surprise. You get an alert when you win one, and stack credit comes off your next invoice by itself."],
       ["What does pending mean?", "Your stack total counts cards you’ve won plus your A and full claims, because nobody can beat those. Claims someone could still beat are listed under it as pending."],
       ["When do sales close?", "Each sale has its own closing time, in Eastern Time. While a sale is open, its countdown shows how long is left. Results lock automatically. No replies or likes needed."],
       ["How does shipping work?", "When you start a stack you pay a " + dep + " shipping and handling deposit. If your Brick reaches " + fs + ", the deposit is credited back. If it stays under " + fs + ", it covers shipping. You can carry a stack for " + (s.carry_days || 90) + " days to get there. Gold star VIPs skip the deposit and can carry a stack as long as they like."],

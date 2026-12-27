@@ -113,7 +113,7 @@ screen (sidebar on computers, top bar on phones). Boards refresh every 3 seconds
 browser notification if allowed). Buyers pick 4 / 6 / 9 / 16 cards per screen; swipe between pages and boards; flip a card to
 see its back; optional quick claim buttons on big cards.
 
-**Rules (all enforced in the database; `supabase/round2.sql` then `supabase/round3.sql` hold the current versions and run last):** claim styles are
+**Rules (all enforced in the database; `supabase/round2.sql`, `round3.sql` and `round4.sql` hold the current versions and run last):** claim styles are
 Full, A & B, A B & C, or A B C and Cleanup. A > B > C > Cleanup; same letter → earliest claim. Cleanup (letter `K`) covers every
 card on the board without an A, B or C at close. Claims lock right away and can be outbid until close. The old `split` style
 (C = cleanup, D = one card) stays for finished sales. Sales close at their close time by themselves (11:59 PM ET on day 3 by default): winners are set,
@@ -165,6 +165,10 @@ Run `supabase/stores.sql` (after `seller_invites.sql`). Then:
   calls) and `DISCORD_OWNER_WEBHOOK` (applications, feedback, weekly summary). Test with
   `insert into discord_posts (kind) values ('test_drops'), ('test_owner');`; it posts within a minute.
 - **Sellers can't claim in their own sales.** Run `supabase/own_claims.sql` last. A store login is blocked in its own store's sales; an owner login in Brick Room's own sales.
+- **Bounty cards.** Run `supabase/round4.sql` after `round3.sql`. On a sale's page a seller puts a prize on cards, picked by hand or at
+  random, and chooses whether buyers see it. An A or full claim wins it at once; otherwise the card's winner gets it at the close.
+  Winners get an alert. Stack credit comes off the next invoice by itself (a void invoice gives it back); other prizes stay on the
+  packing list until marked sent.
 - **Buyer alerts.** Run `supabase/round2.sql` (after `own_claims.sql`) and deploy `supabase/functions/buyer-alerts` with
   `--no-verify-jwt`. Alerts always show on the site; each buyer picks which are also emailed. At most 60 alert emails a day, so
   sign-up emails keep their share of the Resend limit (`take_alert_emails()`).

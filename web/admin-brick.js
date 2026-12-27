@@ -3,7 +3,7 @@
 (function () {
   "use strict";
   var X = function () { return window.BBAdmin; };
-  var K = { view: "list", sales: [], stats: {}, saleId: null, detail: [], pick: null, wiz: null, stacks: [], filter: "all", stackId: null, stack: null, sel: {}, ask: null, impRows: null, impPlan: null, impText: "", spotLog: [], buyers: [], feedback: [], imports: [], sellers: [], events: [], drafts: null };
+  var K = { view: "list", sales: [], stats: {}, saleId: null, detail: [], pick: null, wiz: null, stacks: [], filter: "all", stackId: null, stack: null, sel: {}, ask: null, impRows: null, impPlan: null, impText: "", spotLog: [], bounties: [], bt: null, buyers: [], feedback: [], imports: [], sellers: [], events: [], drafts: null };
   var NAT = function (a, b) { return a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" }); };
   function esc(s) { return X().esc(s); }
   function money(c) { c = Math.round(c || 0); var n = Math.abs(c); return (c < 0 ? "-" : "") + "$" + Math.floor(n / 100).toLocaleString("en-US") + "." + String(n % 100).padStart(2, "0"); }
@@ -255,7 +255,38 @@
   }
 
   /* ---------- one sale ---------- */
-  async function loadSaleDetail() { var r = await X().sb.rpc("admin_sale_detail", { p_sale: K.saleId }); K.detail = r.data || []; }
+  async function loadSaleDetail() {
+    var r = await Promise.all([X().sb.rpc("admin_sale_detail", { p_sale: K.saleId }), X().sb.rpc("admin_bounties", { p_sale: K.saleId })]);
+    K.detail = r[0].data || []; K.bounties = r[1].data || []; if (!K.bt || K.bt.sale !== K.saleId) K.bt = { sale: K.saleId, how: "random", n: 1, kind: "credit", amt: "5.00", prize: "", shown: null, cards: {} };
+  }
+  function bountyFor(card) { return K.bounties.find(function (b) { return b.card_id === card; }); }
+  function bountyPicked() { return Object.keys(K.bt.cards).filter(function (k) { return K.bt.cards[k]; }); }
+  function bountyHTML(s) {
+    var t = K.bt, st = stateOf(s), l = K.bounties, seg = function (k, opts) { return '<div class="toolbar" role="group" style="margin:0">' + opts.map(function (o) { return '<button class="btn sm' + (t[k] === o[0] ? ' primary' : '') + '" data-bk="bt-set" data-k="' + k + '" data-v="' + o[0] + '" aria-pressed="' + (t[k] === o[0]) + '">' + o[1] + '</button>'; }).join("") + '</div>'; };
+    var n = bountyPicked().length;
+    if (st === "closed" && !l.length) return '';
+    return '<section class="panel bkp" id="bounties"><div class="row2"><h3>★ Bounty cards' + (l.length ? ' (' + l.length + ')' : '') + '</h3></div><p class="note">Put a prize on a card. Whoever claims it at full price wins the prize right away; otherwise it goes to whoever wins the card when the sale closes. They get an alert.</p>'
+      + (l.length ? '<div class="bktable"><table><thead><tr><th>Card</th><th>Prize</th><th>Buyers see it</th><th>Winner</th><th></th></tr></thead><tbody>' + l.map(function (b) {
+        return '<tr data-bounty="' + b.id + '"><td><b>#' + b.num + '</b> <small class="note">board ' + b.post + '</small></td><td>' + esc(b.prize) + (b.credit_cents ? '<br><small class="note">' + money(b.credit_cents) + ' off their next invoice' + (b.winner ? b.left_cents <= 0 ? ' · used' : ' · ' + money(b.left_cents) + ' left' : '') + '</small>' : '') + '</td><td>' + (b.shown ? 'Yes' : 'Surprise') + '</td><td>' + (b.winner ? '<b>' + esc(b.winner) + '</b><br><small class="note">' + (b.won_by === "full" ? 'Claimed at full price' : 'Won at the close') + '</small>' : st === "closed" ? 'Nobody' : '—') + '</td><td>'
+          + (b.winner ? (b.credit_cents ? '<span class="chip ok">Automatic</span>' : '<label class="autoread"><input type="checkbox" class="btgiven" data-id="' + b.id + '"' + (b.given_at ? ' checked' : '') + '> Prize sent</label>') : st === "open" && b.shown ? '' : st === "closed" ? '' : '<button class="btn sm ghost" data-bk="bt-remove" data-id="' + b.id + '">Remove</button>') + '</td></tr>'; }).join("") + '</tbody></table></div>' : '')
+      + (st === "closed" ? '' : '<div class="btform"><h4>Add bounties</h4><b>Which cards?</b>' + seg("how", [["random", "Pick at random"], ["hand", "I’ll tap the cards"]])
+        + (t.how === "random" ? '<label class="field" style="max-width:180px">How many<input type="number" min="1" max="500" data-bt="n" value="' + esc(t.n) + '"></label>' : '<p class="note">Tap cards on the boards below. <b>' + n + ' picked</b></p>')
+        + '<b>What’s the prize?</b>' + seg("kind", [["credit", "Stack credit"], ["other", "Something else"]])
+        + (t.kind === "credit" ? '<label class="field" style="max-width:180px">Credit ($)<input data-bt="amt" inputmode="decimal" value="' + esc(t.amt) + '"></label><p class="note">Comes off the winner’s next invoice by itself. If the invoice is smaller, the rest waits for the one after.</p>'
+          : '<label class="field">Prize<input data-bt="prize" maxlength="80" value="' + esc(t.prize) + '" placeholder="Mystery pack, graded card…"></label><p class="note">You send this one yourself. It’s on your packing list until you tick “Prize sent”.</p>')
+        + '<b>Can buyers see which cards have a bounty?</b>' + seg("shown", [["yes", "Yes, show a ★ and the prize"], ["no", "No, keep it a surprise"]])
+        + (st === "open" && t.shown === "yes" ? '<p class="note">The sale is open, so buyers see it right away and you can’t change or remove it until the sale closes.</p>' : '')
+        + '<div class="acts1"><button class="btn primary" data-bk="bt-add">' + (t.how === "random" ? 'Pick ' + (parseInt(t.n, 10) || 0) + ' at random' : 'Add to ' + n + ' card' + (n === 1 ? '' : 's')) + '</button></div></div>') + '</section>';
+  }
+  async function addBounties() {
+    var t = K.bt, cents = X().toCents(t.amt), n = parseInt(t.n, 10), ids = bountyPicked();
+    if (t.how === "hand" && !ids.length) { toast("Tap at least one card first."); return; } if (t.how === "random" && !(n > 0)) { toast("How many cards?"); return; }
+    if (t.kind === "credit" ? !(cents > 0) : !t.prize.trim()) { toast(t.kind === "credit" ? "Enter the credit in dollars." : "What’s the prize?"); return; }
+    if (!t.shown) { toast("Choose whether buyers can see it."); return; }
+    var r = await X().sb.rpc("admin_set_bounties", { p_sale: K.saleId, p_cards: t.how === "hand" ? ids : null, p_random: t.how === "random" ? n : null, p_prize: t.kind === "credit" ? "" : t.prize.trim(), p_credit_cents: t.kind === "credit" ? cents : 0, p_shown: t.shown === "yes" });
+    if (r.error) { var e = r.error.message, m = /not_enough_cards:(\d+)/.exec(e); toast(m ? "Only " + m[1] + " unclaimed card" + (m[1] === "1" ? " is" : "s are") + " left to pick from." : /already_taken/.test(e) ? "One of those cards is already taken at full price." : /buyers_saw_it/.test(e) ? "Buyers can already see a bounty on one of those cards, so it can’t change now." : /closed/.test(e) ? "This sale has closed." : e); return; }
+    toast("Bounty on card" + (r.data.length === 1 ? " " : "s ") + r.data.map(function (x) { return "#" + x; }).join(", ") + "."); t.cards = {}; await loadSaleDetail(); renderSale();
+  }
   function saleRow() { return K.sales.find(function (s) { return s.id === K.saleId; }); }
   function renderSale() {
     var s = saleRow(), m = main(); if (!s || !m) return;
@@ -267,10 +298,10 @@
       + '<div class="acts1">' + (s.published ? (st !== "closed" ? '<button class="btn sm" data-bk="unpublish">Unpublish</button>' : '') : '<button class="btn sm primary" data-bk="publish">Publish</button>')
       + '<button class="btn sm" data-bk="edit-sale">Edit</button><button class="btn sm" data-bk="boardimgs">Download board images</button>' + (st === "open" ? '<button class="btn sm danger" data-bk="close-now">Close now</button>' : '') + (!s.published || st === "closed" ? '<button class="btn sm danger" data-bk="del-sale" data-id="' + s.id + '">Remove</button>' : '') + '</div></div>'
       + '<div id="saleedit"></div></section>'
-      + '<div class="salemgr"><section class="panel bkp"><h3>Boards</h3>' + Object.keys(boards).sort(function (a, b) { return a - b; }).map(function (bn) {
+      + bountyHTML(s) + '<div class="salemgr"><section class="panel bkp"><h3>Boards</h3>' + Object.keys(boards).sort(function (a, b) { return a - b; }).map(function (bn) {
         return '<div class="mboard"><div class="bpvh">Board ' + bn + '</div><div class="bpvg" style="--c:' + colsFor(per) + '">' + boards[bn].map(function (c) {
           var lead = c.claims.find(function (k) { return k.leading; }), tag = c.status === "won" ? (lname(c.win_letter) + " " + (c.winner || "")) : c.status === "archive" ? "leftover" : c.status === "archive_sold" ? "sold (leftover)" : lead ? lname(lead.letter) + " @" + lead.handle : "open";
-          return '<button class="mcell' + (K.pick === c.card_id ? ' on' : '') + (c.status === "won" || lead ? ' taken' : '') + '" data-bk="pick" data-id="' + c.card_id + '">' + (c.front ? window.BBCrop.html(c.front, X().imgUrl, "", "cover") : '') + '<i>' + c.num + '</i><em>' + esc(tag) + '</em></button>';
+          return '<button class="mcell' + ((K.bt.how === "hand" && st !== "closed" ? K.bt.cards[c.card_id] : K.pick === c.card_id) ? ' on' : '') + (c.status === "won" || lead ? ' taken' : '') + '" data-bk="pick" data-id="' + c.card_id + '">' + (c.front ? window.BBCrop.html(c.front, X().imgUrl, "", "cover") : '') + '<i>' + c.num + '</i>' + (bountyFor(c.card_id) ? '<b class="mbty">★</b>' : '') + '<em>' + esc(tag) + '</em></button>';
         }).join("") + '</div></div>';
       }).join("") + '</section><section class="panel bkp" id="cardpanel">' + cardPanelHTML(s) + '</section></div>';
   }
@@ -281,6 +312,7 @@
     return '<div class="row2"><h3>Card #' + c.num + ' · board ' + c.post + '</h3><button class="btn ghost sm" data-bk="unpick">✕</button></div>'
       + '<div class="cpimgs">' + (c.front ? window.BBCrop.html(c.front, X().imgUrl, "front") : '') + (c.back ? window.BBCrop.html(c.back, X().imgUrl, "back") : '') + '</div>'
       + '<p class="note">' + (c.status === "won" ? 'Won by <b>' + esc(c.winner) + '</b> with ' + esc(lname(c.win_letter)) + ' for ' + money(c.win_cents) : c.status === "archive" ? 'Leftover in the archive at ' + money(c.archive_cents) : c.status === "archive_sold" ? 'Sold from the archive to ' + esc(c.winner) : 'Open') + '</p>'
+      + (bountyFor(c.card_id) ? '<p class="note">★ Bounty: <b>' + esc(bountyFor(c.card_id).prize) + '</b></p>' : '')
       + '<h4>Claims</h4>' + (c.claims.length ? '<ol class="claimlist">' + c.claims.map(function (k) { return '<li class="' + (k.leading ? 'lead' : '') + '"><b>' + lname(k.letter) + '</b> @' + esc(k.handle) + (k.spot ? ' (' + esc(k.spot) + ')' : '') + ' <small>' + new Date(k.confirmed_at).toLocaleString() + ' · ' + esc(k.status) + (k.leading ? ' · leading' : '') + '</small></li>'; }).join("") + '</ol>' : '<p class="note">No claims.</p>')
       + '<h4>Details</h4><div class="fields1"><label class="field">Title (what buyers search for)<input id="cp-title" value="' + esc(c.title) + '" placeholder="e.g. 1983 Topps Nolan Ryan"></label><label class="field">More details (player, year, set, card type)<input id="cp-details" value="' + esc(c.details) + '"></label><label class="field">Storage location (only you see this)<input id="cp-loc" value="' + esc(c.location) + '" placeholder="Box 1, Stack A, Tab 12"></label><button class="btn sm" data-bk="save-card">Save details</button></div>'
       + (st === "closed" && (c.status === "archive") ? '<h4>Late claim</h4><p class="note">Add a claim by hand for this card (nobody won it).</p><div class="toolbar"><select id="lc-user"><option value="">Choose a buyer…</option>' + K.buyers.map(function (b) { return '<option value="' + b.user_id + '">' + esc((b.spot ? b.spot + " · " : "") + b.handle) + '</option>'; }).join("") + '</select><select id="lc-letter">' + lettersOf(s.format).map(function (l) { return '<option value="' + l + '">' + lname(l) + '</option>'; }).join("") + '</select><button class="btn sm primary" data-bk="late-claim">Add late claim</button></div>' : '');
@@ -406,11 +438,11 @@
   }
   async function packingList() {
     var rows = K.stacks.filter(function (s) { return s.status === "ready" || s.status === "ship_requested" || (s.status === "open" && s.cards > 0); }).sort(function (a, b) { return NAT(a.code || "", b.code || ""); });
-    var details = await Promise.all(rows.map(function (s) { return X().sb.rpc("admin_stack_detail", { p_stack: s.stack_id }).then(function (r) { return r.data; }); }));
+    var details = await Promise.all(rows.map(function (s) { return X().sb.rpc("admin_stack_detail", { p_stack: s.stack_id }).then(function (r) { return r.data; }); })), owe = (await X().sb.rpc("admin_bounties", { p_sale: null })).data || [];
     var w = window.open("", "_blank"); if (!w) { toast("Allow pop-ups to print the packing list."); return; }
     w.document.write('<!doctype html><html><head><meta charset="utf-8"><title>Packing list</title><style>body{font:13px system-ui,sans-serif;margin:24px;color:#111}h1{font-size:20px}.st{border-top:2px solid #111;padding:10px 0;page-break-inside:avoid}.st h2{font-size:17px;margin:0 0 4px}.addr{color:#444;margin:0 0 6px}.cards{columns:3;font-family:monospace}.tag{font-size:11px;border:1px solid #999;border-radius:4px;padding:1px 5px;margin-left:6px}</style></head><body><h1>Packing list · ' + new Date().toLocaleDateString() + ' · sorted by stacking spot</h1>'
       + details.map(function (d, k) { var s = rows[k], byPost = {}; (d.cards || []).forEach(function (c) { var key = c.sale + " · board " + c.post; (byPost[key] = byPost[key] || []).push("#" + c.num + (c.location ? " [" + c.location + "]" : "")); });
-        return '<div class="st"><h2>' + esc(s.code) + ' · ' + esc(s.handle || "") + (s.is_vip ? '<span class="tag">VIP</span>' : '') + (s.status === "ship_requested" ? '<span class="tag">ship requested</span>' : '') + '</h2><p class="addr">' + esc(s.ship_name || "") + ' ' + esc(s.ship_address || "(no address)") + ' · ' + s.cards + ' cards · ' + money(s.total_cents) + (s.owed_cents ? ' · OWES ' + money(s.owed_cents) : '') + '</p><div class="cards">' + Object.keys(byPost).map(function (kk) { return '<div><b>' + esc(kk) + ':</b> ' + esc(byPost[kk].join(", ")) + '</div>'; }).join("") + (d.items || []).map(function (i) { return '<div>' + esc(i.label) + '</div>'; }).join("") + '</div></div>'; }).join("")
+        return '<div class="st"><h2>' + esc(s.code) + ' · ' + esc(s.handle || "") + (s.is_vip ? '<span class="tag">VIP</span>' : '') + (s.status === "ship_requested" ? '<span class="tag">ship requested</span>' : '') + '</h2><p class="addr">' + esc(s.ship_name || "") + ' ' + esc(s.ship_address || "(no address)") + ' · ' + s.cards + ' cards · ' + money(s.total_cents) + (s.owed_cents ? ' · OWES ' + money(s.owed_cents) : '') + '</p><div class="cards">' + Object.keys(byPost).map(function (kk) { return '<div><b>' + esc(kk) + ':</b> ' + esc(byPost[kk].join(", ")) + '</div>'; }).join("") + (d.items || []).map(function (i) { return '<div>' + esc(i.label) + '</div>'; }).join("") + '</div>' + owe.filter(function (b) { return b.winner_id === s.user_id && (b.seller_id || null) === ((d.stack || {}).seller_id || null); }).map(function (b) { return '<p><b>★ Bounty prize: ' + esc(b.prize) + '</b> (card #' + b.num + ', ' + esc(b.sale) + ')</p>'; }).join("") + '</div>'; }).join("")
       + '<script>window.onload=function(){window.print()}<\/script></body></html>');
     w.document.close();
   }
@@ -595,7 +627,8 @@
     else if (a === "pg-rm") { var gone = K.wiz.pages.splice(+t.getAttribute("data-i"), 1)[0]; K.wiz.files = K.wiz.files.filter(function (f) { return f !== gone.file; }); renderWizard(); }
     else if (a === "open-sale") { K.saleId = id; K.view = "sale"; K.pick = null; await Promise.all([loadSaleDetail(), K.buyers.length ? null : loadBuyers()]); renderSale(); }
     else if (a === "copy-join") { var ji = el("bk-join"); try { await navigator.clipboard.writeText(ji.value); toast("Link copied."); } catch (er) { ji.select(); toast("Select the link and copy it."); } }
-    else if (a === "pick") { K.pick = id; var cp = el("cardpanel"); renderSale(); }
+    else if (a === "pick" && K.bt.how === "hand" && stateOf(saleRow()) !== "closed") { K.bt.cards[id] = !K.bt.cards[id]; renderSale(); }   // choosing bounty cards
+    else if (a === "pick") { K.pick = id; renderSale(); }
     else if (a === "unpick") { K.pick = null; renderSale(); }
     else if (a === "publish" || a === "unpublish") { if (a === "publish" && !canBePaid((K.sales.find(function (s) { return s.id === K.saleId; }) || {}).seller_id)) return; await sb.from("sales").update({ published: a === "publish" }).eq("id", K.saleId); await loadSales(); renderSale(); toast(a === "publish" ? "Published. Claims open at the open time." : "Unpublished: buyers can’t see it."); }
     else if (a === "close-now") {
@@ -615,6 +648,9 @@
       var ru = await sb.from("sales").update(patch).eq("id", K.saleId); if (ru.error) { toast(ru.error.message); return; } await loadSales(); renderSale(); toast("Saved.");
     }
     else if (a === "boardimgs") boardImages();
+    else if (a === "bt-set") { K.bt[t.getAttribute("data-k")] = t.getAttribute("data-v"); renderSale(); }
+    else if (a === "bt-add") { t.disabled = true; await addBounties(); t.disabled = false; }
+    else if (a === "bt-remove") { var rbt = await sb.rpc("admin_remove_bounty", { p_id: id }); toast(rbt.error ? (/already_won/.test(rbt.error.message) ? "Someone just won it." : rbt.error.message) : "Bounty removed."); await loadSaleDetail(); renderSale(); }
     else if (a === "save-card") { var rc = await sb.from("sale_cards").update({ title: el("cp-title").value.trim(), details: el("cp-details").value.trim(), location: el("cp-loc").value.trim() }).eq("id", K.pick); toast(rc.error ? rc.error.message : "Saved."); await loadSaleDetail(); renderSale(); }
     else if (a === "late-claim") { var u = el("lc-user").value; if (!u) { toast("Choose a buyer."); return; } var rl = await sb.rpc("admin_late_claim", { p_card: K.pick, p_user: u, p_letter: el("lc-letter").value }); toast(rl.error ? rl.error.message : "Late claim added. Make their invoice from Stacks."); await loadSaleDetail(); renderSale(); }
     // stacks
@@ -676,6 +712,7 @@
   async function refreshInvView() { if (K.drafts) { var rd = await X().sb.from("invoices").select("*").eq("status", "draft").order("created_at"); K.drafts = rd.data || []; renderDrafts(); } else renderStack(); }
   document.addEventListener("input", function (e) {
     var t = e.target, w = K.wiz, k = t.getAttribute && t.getAttribute("data-wz");
+    if (t.getAttribute && t.getAttribute("data-bt")) { K.bt[t.getAttribute("data-bt")] = t.value; var ba = document.querySelector('[data-bk="bt-add"]'); if (ba && K.bt.how === "random") ba.textContent = "Pick " + (parseInt(K.bt.n, 10) || 0) + " at random"; return; }
     if (t.id === "imp" || t.id === "imp-paid") { K.impText = el("imp").value; K.impUnpaid = !el("imp-paid").checked; K.impPlan = null; K.impRows = null; el("imp-plan").innerHTML = ""; return; }   // changed since the check
     if (k && w) {
       if (["a", "b", "c", "d", "full"].indexOf(k) >= 0) { w[k] = X().toCents(t.value); if (k === "a" || k === "full") { var g = gridFor(w[k]); if (g !== w.per) { w.per = g; var sel = document.querySelector('[data-wz="per"]'); if (sel) sel.value = String(g); } } }
@@ -695,6 +732,7 @@
     if (t.id === "bk-folder" || t.id === "bk-files") { addFiles(t.files); t.value = ""; return; }
     if (t.getAttribute && t.getAttribute("data-pg") === "grid" && w) { var g = t.value.split("x"), pg = w.pages[+t.getAttribute("data-i")]; if (pg) { w.rows = +g[0]; w.cols = +g[1]; findOnPage(pg, +g[0], +g[1]); } return; }
     if (t.name === "shopmode") { await X().saveSettings({ shop_mode: t.value }); toast(t.value === "brick" ? "Buyers now see Brick Builder." : t.value === "bundles" ? "Buyers now see the bundle shop." : "Buyers choose between Brick Builder and the bundle shop."); X().render(); return; }
+    if (t.classList && t.classList.contains("btgiven")) { var bg = await X().sb.rpc("admin_bounty_given", { p_id: t.getAttribute("data-id"), p_given: t.checked }); if (bg.error) { t.checked = !t.checked; toast(bg.error.message); } else toast(t.checked ? "Marked sent. The buyer sees it too." : "Marked not sent."); return; }
     if (t.id === "pickall") { document.querySelectorAll(".pick").forEach(function (c) { c.checked = t.checked; K.sel[c.getAttribute("data-id")] = t.checked; }); K.ask = null; drawBar(); return; }
     if (t.classList && t.classList.contains("pick")) { K.sel[t.getAttribute("data-id")] = t.checked; K.ask = null; drawBar(); return; }
     if (t.id === "imp-file") { var ff = t.files[0]; if (ff) { el("imp").value = await ff.text(); K.impPlan = null; await checkImport(); } return; }

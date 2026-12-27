@@ -20,7 +20,7 @@ function setupDb() {
   psql(["-d", DB, "-f", path.join(H.ROOT, "supabase/stores.sql")]);
   psql(["-d", DB, "-f", path.join(H.ROOT, "supabase/seller_applications.sql")]);
   psql(["-d", DB, "-f", path.join(H.ROOT, "supabase/weekly_summary.sql")]);
-  for (const f of ["discord", "ask", "own_claims", "round2", "round3"]) psql(["-d", DB, "-f", path.join(H.ROOT, "supabase/" + f + ".sql")]);
+  for (const f of ["discord", "ask", "own_claims", "round2", "round3", "round4"]) psql(["-d", DB, "-f", path.join(H.ROOT, "supabase/" + f + ".sql")]);
   psql(["-d", DB], `
     grant usage on all sequences in schema public to anon, authenticated;
     insert into admins values ('${ADMIN}');
@@ -611,6 +611,43 @@ const gotIt = (page) => page.waitForSelector(".gotit .gt", { timeout: 8000 }).th
   await SR.goto(base + "/seller/?from=email#access_token=x&type=recovery"); await SR.waitForSelector("#newpass");
   ok(true, "a seller's reset link opens “Choose a new password” in the dashboard");
   await SR.context().close();
+
+  // bounty cards: a seller sets prizes, buyers win them
+  const BS = "5a1e0000-0000-0000-0000-0000000000b9", bc = (n) => "c0000000-0000-0000-0000-0000000009" + String(n).padStart(2, "0");
+  await pool.query(`insert into sales (id, name, format, per_board, opens_at, closes_at, published) values ('${BS}', 'Bounty night', 'ab', 9, now() - interval '1 hour', now() + interval '2 days', true)`);
+  await pool.query(`insert into boards (id, sale_id, num) values ('b0a20000-0000-0000-0000-0000000000b9', '${BS}', 1)`);
+  await pool.query(`insert into sale_cards (id, sale_id, board_id, spot, num, front_path) select ('c0000000-0000-0000-0000-0000000009' || lpad(n::text, 2, '0'))::uuid, '${BS}', 'b0a20000-0000-0000-0000-0000000000b9', n, n, 'https://cards.test/f' || n || '.svg' from generate_series(1, 9) n`);
+  await S.click('[data-act="tab"][data-tab="sales"]'); await S.waitForSelector('[data-bk="open-sale"], [data-bk="list"]'); if (await S.locator('[data-bk="list"]').count()) await S.click('[data-bk="list"]');
+  await S.click(`[data-bk="open-sale"][data-id="${BS}"]`); await S.waitForSelector("#bounties");
+  await S.click('[data-bk="bt-add"]'); await S.waitForTimeout(300); ok((await q1("select count(*)::int n from bounties")).n === 0, "the seller has to choose whether buyers see a bounty");
+  await S.click('[data-bk="bt-set"][data-v="hand"]'); await S.click(`.mcell[data-id="${bc(1)}"]`); await S.click('[data-bk="bt-set"][data-v="yes"]'); await S.click('[data-bk="bt-add"]'); await S.waitForSelector("[data-bounty]");
+  ok((await q1(`select prize, credit_cents, shown from bounties where card_id = '${bc(1)}'`)).credit_cents === 500, "a $5 stack credit on a card tapped by hand");
+  await S.click('[data-bk="bt-set"][data-v="random"]'); await S.fill('[data-bt="n"]', "2"); await S.click('[data-bk="bt-set"][data-v="other"]'); await S.fill('[data-bt="prize"]', "Mystery pack"); await S.click('[data-bk="bt-set"][data-v="no"]');
+  ok((await S.textContent('[data-bk="bt-add"]')) === "Pick 2 at random" && (await S.inputValue('[data-bt="prize"]')) === "Mystery pack", "the form keeps what was typed");
+  await S.click('[data-bk="bt-add"]'); await S.waitForFunction(() => document.querySelectorAll("[data-bounty]").length === 3);
+  ok((await S.locator(".mbty").count()) === 3, "two more at random, starred on the seller's boards");
+  await S.screenshot({ path: path.join(__dirname, "shot-bounties.png"), fullPage: true });
+  { const was = S.viewportSize(); await S.setViewportSize({ width: 390, height: 844 }); await S.waitForTimeout(200); ok(await S.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), "the bounty panel fits a phone"); await S.locator("#bounties").screenshot({ path: path.join(__dirname, "shot-bounties-phone.png") }); await S.setViewportSize(was); }
+  const Z = await buyer(browser, base, mock, { context: { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true } });
+  await Z.click('[data-act="tab"][data-tab="account"]').catch(() => {}); await signUp(Z, "zoe@example.com", "zoe");
+  await Z.click('[data-act="tab"][data-tab="open"]'); await Z.click(`[data-act="sale"][data-id="${BS}"]`); await Z.waitForSelector(".bthumb"); await Z.waitForTimeout(600);
+  ok((await Z.locator(".bthumb .bty").count()) === 1, "buyers see a star on the shown bounty only, not the surprises");
+  await Z.click(".bthumb"); await Z.waitForSelector(".zoom"); await Z.click(`.zoom [data-act="card"][data-id="${bc(1)}"]`); await Z.waitForSelector(".btyline");
+  ok((await Z.textContent(".btyline")).includes("$5 stack credit"), "the card says what the prize is"); await Z.waitForTimeout(400); await Z.screenshot({ path: path.join(__dirname, "shot-bounty-buyer.png") });
+  await Z.click('.lbtn[data-l="A"]'); await Z.waitForFunction(() => /You won a bounty/.test((document.getElementById("toast") || {}).textContent || ""), null, { timeout: 9000 }).then(() => ok(true, "claiming it at full price pops up the prize"), () => ok(false, "claiming it at full price pops up the prize"));
+  const hid = (await q1(`select card_id from bounties where sale_id = '${BS}' and not shown limit 1`)).card_id;
+  const zoe = (await q1("select user_id from profiles where handle = 'zoe'")).user_id;
+  await pool.query(`insert into claims (sale_id, board_id, card_id, user_id, letter, cents, confirmed_at, locks_at) values ('${BS}', 'b0a20000-0000-0000-0000-0000000000b9', '${hid}', '${zoe}', 'B', 100, now() - interval '1 minute', now())`);
+  await pool.query(`update sales set closes_at = now() where id = '${BS}'`); await pool.query("select close_due_sales()");
+  await Z.evaluate(() => { document.getElementById("toast").textContent = ""; });
+  ok(await Z.waitForFunction(() => /Mystery pack/.test((document.getElementById("toast") || {}).textContent || ""), null, { timeout: 12000 }).then(() => true, () => false), "a surprise bounty won at the close pops up too");
+  await Z.click('[data-act="unzoom"]').catch(() => {}); await Z.click('[data-act="tab"][data-tab="stack"]'); await Z.waitForTimeout(300);
+  ok((await Z.textContent("#main")).includes("Bounties you won (2)") && (await Z.textContent("#main")).includes("Used on your invoice"), "My Stack lists the prizes and what happened to them"); await Z.screenshot({ path: path.join(__dirname, "shot-bounty-stack.png") });
+  await Z.click('[data-act="tab"][data-tab="alerts"]'); await Z.waitForFunction(() => /You won a bounty: Mystery pack/.test(document.getElementById("main").textContent), null, { timeout: 4000 }).then(() => ok(true, "and it's in Alerts"), () => ok(false, "and it's in Alerts"));
+  const zi = await q1(`select total_cents, cards_cents, deposit_cents, adjust_cents from invoices where user_id = '${zoe}'`); ok(zi.adjust_cents === -500 && zi.total_cents === zi.cards_cents + zi.deposit_cents - 500, "the credit is already off the invoice");
+  await S.click('[data-bk="list"]'); await S.click(`[data-bk="open-sale"][data-id="${BS}"]`); await S.waitForSelector(".btgiven"); await S.check(".btgiven"); await S.waitForTimeout(500);
+  ok((await q1("select count(*)::int n from bounties where given_at is not null")).n === 1 && (await S.textContent("#bounties")).includes("Nobody"), "the seller sees the winners and ticks a prize off as sent");
+  await Z.context().close();
 
   // remove an old sale from the list
   await S.click('[data-act="tab"][data-tab="sales"]'); await S.waitForSelector('[data-bk="open-sale"], [data-bk="list"]'); if (await S.locator('[data-bk="list"]').count()) await S.click('[data-bk="list"]');
