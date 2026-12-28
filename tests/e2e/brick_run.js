@@ -2,6 +2,7 @@
 // Usage: PGHOST=<socket dir> PGPORT=<port> node brick_run.js
 const { chromium } = require("playwright");
 const path = require("path");
+const fs = require("fs"), os = require("os");
 const { execFileSync } = require("child_process");
 const DB = "bb_brick_e2e";
 const H = require("./harness")(DB);
@@ -312,6 +313,22 @@ const gotIt = (page) => page.waitForSelector(".gotit .gt", { timeout: 8000 }).th
   await S.fill('[data-wz="name"]', "Page test drop"); await S.fill('[data-wz="opens"]', openET);
   await S.click('[data-bk="layout"][data-v="page"]');
   ok((await S.locator('[data-wz="per"]').count()) === 0 && (await S.locator('[data-wz="pairs"]').count()) === 0, "binder-page mode hides cards-per-board and front/back pairing");
+  { // many full-size phone photos at once: Safari reloads the page if they are all open together, so only one may be open at a time
+    const N = +(process.env.PHOTOS || 8), big = path.join(os.tmpdir(), "bk-big"); fs.mkdirSync(big, { recursive: true });
+    const jpg = await S.evaluate(() => { const c = document.createElement("canvas"); c.width = 4032; c.height = 3024; const x = c.getContext("2d"); x.fillStyle = "#fff"; x.fillRect(0, 0, 4032, 3024); for (let r = 0; r < 4; r++) for (let k = 0; k < 4; k++) { x.fillStyle = "hsl(" + (r * 4 + k) * 22 + " 70% 40%)"; x.fillRect(k * 1008 + 200, r * 756 + 80, 600, 600); } return c.toDataURL("image/jpeg", .8).split(",")[1]; });
+    const list = []; for (let i = 0; i < N; i++) { list.push(path.join(big, i + ".jpg")); fs.writeFileSync(list[i], Buffer.from(jpg, "base64")); }
+    await S.evaluate(() => { const D = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, "src"), live = new Set(); window.__peak = 0; Object.defineProperty(HTMLImageElement.prototype, "src", { configurable: true, get: D.get, set(v) { live.delete(this); this.addEventListener("load", () => { if (this.naturalWidth > 3000) { live.add(this); window.__peak = Math.max(window.__peak, live.size); } }, { once: true }); D.set.call(this, v); } }); });
+    await S.selectOption('[data-pg="grid-all"]', "4x4"); const t0 = Date.now(); await S.setInputFiles("#bk-files", list);
+    await S.click('[data-wz="name"]'); await S.keyboard.type(" kept", { delay: 60 });
+    await S.waitForFunction((n) => document.querySelectorAll(".pgcard").length === n && document.querySelectorAll(".pgbox").length === n * 16 && !document.querySelector("#pgleft"), N, { timeout: 90000 });
+    const m = await S.evaluate(() => ({ peak: window.__peak, shown: Math.max(...[...document.querySelectorAll("#pgrid img")].map((i) => i.naturalWidth)) }));
+    console.log("     " + N + " photos of 12 MP: " + (Date.now() - t0) + " ms, most open at once " + m.peak + ", widest picture on the page " + m.shown);
+    ok(m.peak === 1 && m.shown <= 900, "full-size photos are opened one at a time and only small copies are shown");
+    ok((await S.inputValue('[data-wz="name"]')) === "Page test drop kept" && (await S.evaluate(() => document.activeElement.getAttribute("data-wz"))) === "name", "typing isn't interrupted while photos load");
+    await S.reload(); await S.waitForSelector('[data-bk="create"]'); await S.click('[data-bk="create"]'); await S.waitForSelector('[data-wz="name"]');
+    ok((await S.inputValue('[data-wz="name"]')) === "Page test drop kept" && (await S.inputValue('[data-pg="grid-all"]')) === "4x4" && (await S.inputValue('[data-wz="opens"]')) === openET, "if the page reloads, the form comes back as it was");
+    await S.fill('[data-wz="name"]', "Page test drop"); fs.rmSync(big, { recursive: true });
+  }
   const grids = () => S.$$eval('[data-pg="grid"]', (l) => l.map((x) => x.value).join()), settled = () => S.waitForFunction(() => document.querySelectorAll(".pgcard").length === 2 && !document.querySelector(".pgwait"), null, { timeout: 15000 });
   await S.selectOption('[data-pg="grid-all"]', "4x4"); await S.setInputFiles("#bk-files", pagePhotos); await settled();
   ok((await grids()) === "4x4,4x4", "a grid chosen before uploading is used on every photo");
@@ -321,6 +338,7 @@ const gotIt = (page) => page.waitForSelector(".gotit .gt", { timeout: 8000 }).th
   await S.selectOption('[data-pg="grid-all"]', "3x3"); await S.waitForTimeout(300); await settled(); ok((await grids()) === "3x3,3x3", "changing it after uploading updates them all at once");
   await S.waitForFunction(() => document.querySelectorAll(".pgbox").length === 18 && !document.querySelector(".pgwait"), null, { timeout: 15000 });
   ok((await S.textContent("#main")).includes("2 photos → 2 boards, 18 cards"), "two page photos become 2 boards of 9 cards, numbered 1–18 on the photos");
+  { const U = await S.evaluateHandle(() => window.BBAdmin); await S.evaluate((A) => { const real = A.uploadBlob; let n = 0; window.__sends = 0; A.uploadBlob = async (x) => { if (++n === 1) throw new Error("network"); window.__sends++; return real(x); }; }, U); }
   await S.click('[data-bk="save-sale"]');
   await S.waitForFunction(() => /Published Page test drop: 18 cards on 2 boards\./.test((document.getElementById("toast") || {}).textContent || ""), null, { timeout: 20000 });
   const pg = await pool.query("select c.num, c.spot, b.num as board, c.front_path, s.per_board from sale_cards c join boards b on b.id = c.board_id join sales s on s.id = c.sale_id where s.name = 'Page test drop' order by c.num");
