@@ -25,6 +25,15 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="config.js"></script>
 <script>
+  // Adds one to today's home page total (supabase/page_views.sql). No cookies, and nothing about the visitor is stored.
+  // keepalive lets it finish even though this page moves on to the shop. Coming back from Stripe isn't a new visit.
+  (function () {
+    var c = window.BB_CONFIG || {};
+    if (!/(^|\.)brickroomhq\.com$/.test(location.hostname) || navigator.webdriver || /[?&](paid|cancelled)=/.test(location.search)) return;
+    fetch(c.supabaseUrl + "/rest/v1/rpc/count_page_view", { method: "POST", keepalive: true, headers: { "Content-Type": "application/json", apikey: c.supabaseAnonKey }, body: JSON.stringify({ p_site: "brickroomhq.com" }) }).catch(function () {});
+  })();
+</script>
+<script>
   // The seller chooses what buyers see (Settings → What buyers see): Brick Builder, the bundle shop, or both.
   (async function () {
     var keep = location.search + location.hash, go = function (page) { location.replace(page + keep); };
