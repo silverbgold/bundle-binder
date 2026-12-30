@@ -4,7 +4,7 @@ name: Copy new sale photos
 
 on:
   schedule:
-    - cron: "3-58/5 * * * *"   # GitHub may start it a few minutes late
+    - cron: "7,22,37,52 * * * *"   # GitHub may start it late
   workflow_dispatch: {}
 
 permissions:
