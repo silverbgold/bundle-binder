@@ -39,7 +39,9 @@
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
   function money(c) { c = Math.round(c || 0); var n = Math.abs(c); return (c < 0 ? "-" : "") + "$" + Math.floor(n / 100).toLocaleString("en-US") + "." + String(n % 100).padStart(2, "0"); }
   function cents(c) { return c < 100 && c % 100 ? c + "¢" : money(c).replace(/\.00$/, ""); }
-  function imgUrl(p) { if (!p) return ""; p = String(p).replace(/#.*$/, ""); if (/^https?:\/\//.test(p)) return p; return cfg.supabaseUrl + "/storage/v1/object/public/card-photos/" + p.split("/").map(encodeURIComponent).join("/"); }
+  function imgUrl(p, small) { if (!p) return ""; var own = window.BBCrop && BBCrop.photo(p, small); if (own) return own; p = String(p).replace(/#.*$/, ""); if (/^https?:\/\//.test(p)) return p; return cfg.supabaseUrl + "/storage/v1/object/public/card-photos/" + p.split("/").map(encodeURIComponent).join("/"); }
+  function smallUrl(p) { return imgUrl(p, true); }
+  function thumb(p) { return window.BBCrop ? BBCrop.html(p, smallUrl, "", "cover") : pic(p, "", "cover"); }   // for little pictures
   function pic(p, alt, fit) { return window.BBCrop ? BBCrop.html(p, imgUrl, alt, fit) : '<img src="' + esc(imgUrl(p)) + '" alt="' + esc(alt || "") + '" loading="lazy">'; }
   function now() { return Date.now() + B.offset; }
   function errText(e) {
@@ -334,7 +336,7 @@
   }
   function coverHTML(s) {
     var f = (B.covers && B.covers[s.id]) || []; if (!f.length && s.cover) f = [s.cover];
-    return f.length ? '<span class="sc-art">' + f.map(function (p) { return '<span class="sc-card">' + pic(p, "", "cover") + '</span>'; }).join("") + '</span>' : '';
+    return f.length ? '<span class="sc-art">' + f.map(function (p) { return '<span class="sc-card">' + thumb(p) + '</span>'; }).join("") + '</span>' : '';
   }
   function saleCard(s) {
     var closing = Date.parse(s.closes_at) - now();
@@ -390,8 +392,8 @@
       if (B.unseen && !fresh(b)) return "";
       var mine = b.cards.filter(function (x) { return cardState(x)[0] === "mine"; }).length, bumped = b.cards.filter(function (x) { return cardState(x)[0] === "bumped"; }).length;
       return '<div class="bwrap' + (done[b.id] ? ' done' : '') + '"><button class="bthumb" data-act="board" data-i="' + i + '" style="--c:' + cols(s.per_board) + '">' + cleanupStrip(b)
-        + (b.photo ? '<span class="bphoto" style="aspect-ratio:' + b.photo.r + '"><img src="' + esc(imgUrl(b.photo.src)) + '" alt="Board ' + b.num + ' photo" loading="lazy">' + b.cards.map(function (x) { return '<span class="bspot ' + cardClass(x) + '" style="' + spotStyle(x) + '"><i>' + x.num + '</i>' + star(x) + mark(s, heldBy(x)) + '</span>'; }).join("") + '</span>'
-          : '<span class="bgrid">' + b.cards.map(function (x) { return '<span class="bcell ' + cardClass(x) + '">' + (x.front ? pic(x.front, "", "cover") : '') + '<i>' + x.num + '</i>' + star(x) + mark(s, heldBy(x)) + '</span>'; }).join("") + '</span>')
+        + (b.photo ? '<span class="bphoto" style="aspect-ratio:' + b.photo.r + '"><img src="' + esc(smallUrl(b.photo.src)) + '" alt="Board ' + b.num + ' photo" loading="lazy">' + b.cards.map(function (x) { return '<span class="bspot ' + cardClass(x) + '" style="' + spotStyle(x) + '"><i>' + x.num + '</i>' + star(x) + mark(s, heldBy(x)) + '</span>'; }).join("") + '</span>'
+          : '<span class="bgrid">' + b.cards.map(function (x) { return '<span class="bcell ' + cardClass(x) + '">' + (x.front ? thumb(x.front) : '') + '<i>' + x.num + '</i>' + star(x) + mark(s, heldBy(x)) + '</span>'; }).join("") + '</span>')
         + '<span class="blabel">Board ' + b.num + (seen[b.id] ? ' <span class="eye" role="img" aria-label="You opened this board" title="You opened this board">' + EYE + '</span>' : '') + (mine ? ' · <b class="okc">' + mine + ' yours</b>' : '') + (bumped ? ' · <b class="badc">' + bumped + ' bumped</b>' : '') + '</span></button>'
         + '<label class="viewed"><input type="checkbox" data-done="' + b.id + '"' + (done[b.id] ? ' checked' : '') + '> Mark as viewed</label></div>';
     }).join("") + '</div>';
@@ -547,7 +549,7 @@
     if (leading.length || !full.length) h += '<h3 class="sub">Leading now (' + leading.length + ')</h3>' + (leading.length ? '<div class="clist2">' + leading.map(function (k) { return claimRow(k, false); }).join("") + '</div>' : '<p class="empty">No live claims. Head to Open Stacks to start building.</p>');
     h += bountyList();
     var won = st ? st.won : [], items = st ? st.items : [];
-    if (won.length || items.length) h += '<h3 class="sub">In your Brick (' + (won.length + items.length) + ')</h3><div class="clist2">' + won.map(function (w) { return '<div class="crow"><span class="thumb">' + (w.front ? pic(w.front, "", "cover") : '') + '</span><span class="grow"><b>#' + w.num + (w.title ? ' · ' + esc(w.title) : '') + '</b><small>' + esc(w.sale) + ' · board ' + w.post + '</small></span><span class="chip ok">' + (w.letter === "L" ? "Leftover" : w.letter === "K" ? "Won · Cleanup" : "Won · " + esc(w.letter)) + '</span><span class="price">' + money(w.cents) + '</span></div>'; }).join("")
+    if (won.length || items.length) h += '<h3 class="sub">In your Brick (' + (won.length + items.length) + ')</h3><div class="clist2">' + won.map(function (w) { return '<div class="crow"><span class="thumb">' + (w.front ? thumb(w.front) : '') + '</span><span class="grow"><b>#' + w.num + (w.title ? ' · ' + esc(w.title) : '') + '</b><small>' + esc(w.sale) + ' · board ' + w.post + '</small></span><span class="chip ok">' + (w.letter === "L" ? "Leftover" : w.letter === "K" ? "Won · Cleanup" : "Won · " + esc(w.letter)) + '</span><span class="price">' + money(w.cents) + '</span></div>'; }).join("")
       + items.map(function (i) { return '<div class="crow"><span class="thumb"></span><span class="grow"><b>' + esc(i.label) + '</b><small>From your X stack' + (i.paid ? ' · paid ahead' : '') + '</small></span><span class="price">' + money(i.cents) + '</span></div>'; }).join("") + '</div>';
     h += '<div class="panel pubrow"><label class="autoread"><input type="checkbox" id="pubstack"' + (p.public_stack ? ' checked' : '') + '> Make my Brick public</label>' + (p.public_stack ? '<span class="note">Share: <a href="#u=' + encodeURIComponent(p.handle) + '">' + esc(location.origin + location.pathname) + '#u=' + esc(p.handle) + '</a></span>' : '<span class="note">Private: only you can see it.</span>') + '</div>';
     return h;
@@ -566,7 +568,7 @@
   }
   function claimRow(k, bumped) {
     var cl = k.closes_at ? Date.parse(k.closes_at) - now() : 0, gone = bumped && isTop(k.lead_letter);
-    return '<div class="crow' + (bumped ? ' bumped' : '') + '"><span class="thumb">' + (k.front ? pic(k.front, "", "cover") : '') + '</span><span class="grow"><b>#' + k.num + ' · ' + (k.cleanup ? "Cleanup (board " + k.post + ")" : k.letter === "F" ? "Full" : k.letter) + (k.title ? ' · ' + esc(k.title) : '') + '</b><small>' + esc(k.sale) + ' · board ' + k.post + ' · closes in ' + fmtLeft(cl) + (k.cleanup ? ' · ' + k.c_cards + ' card' + (k.c_cards === 1 ? '' : 's') + ' so far' : '') + '</small></span>'
+    return '<div class="crow' + (bumped ? ' bumped' : '') + '"><span class="thumb">' + (k.front ? thumb(k.front) : '') + '</span><span class="grow"><b>#' + k.num + ' · ' + (k.cleanup ? "Cleanup (board " + k.post + ")" : k.letter === "F" ? "Full" : k.letter) + (k.title ? ' · ' + esc(k.title) : '') + '</b><small>' + esc(k.sale) + ' · board ' + k.post + ' · closes in ' + fmtLeft(cl) + (k.cleanup ? ' · ' + k.c_cards + ' card' + (k.c_cards === 1 ? '' : 's') + ' so far' : '') + '</small></span>'
       + '<span class="chip ' + (gone ? '' : bumped ? 'warn' : isTop(k.letter) ? 'bad' : 'ok') + '">' + (gone ? 'Taken' : bumped ? 'Bumped' : isTop(k.letter) ? 'Full claim' : 'Leading') + '</span><span class="price">' + money(k.cleanup ? k.cents * k.c_cards : k.cents) + '</span>'
       + (bumped && !gone ? '<button class="btn sm primary" data-act="goto" data-sale="' + k.sale_id + '" data-card="' + k.card_id + '">Raise</button>' : '<button class="btn sm ghost" data-act="goto" data-sale="' + k.sale_id + '" data-card="' + k.card_id + '">View</button>') + '</div>';
   }

@@ -99,5 +99,17 @@
     });
   }
 
-  window.BBCrop = { parse: parse, base: base, make: make, html: html, srcRect: srcRect, boardPhoto: boardPhoto, pageCards: pageCards };
+  /* Photos copied to this site by tools/mirror_photos.py (photos/list.js says which). Everything else, and any copy that
+     doesn't load, comes from Supabase. */
+  var here = null, ROOT = (document.currentScript && document.currentScript.src || "").replace(/[^\/]*$/, "");
+  function photo(p, small) {   // the address on this site, or "" when there's no copy here
+    if (!here) { here = {}; String(window.BBPhotos || "").split(" ").forEach(function (i) { if (i) here[i] = 1; }); }
+    var m = /^cards\/([0-9a-f-]{36})\.jpg$/.exec(base(p)); return m && here[m[1]] ? ROOT + "photos/" + (small ? "s/" : "") + m[1] + ".webp" : "";
+  }
+  document.addEventListener("error", function (e) {
+    var t = e.target, a = t && (t.tagName === "IMG" ? "src" : t.tagName === "image" ? "href" : ""), u = a && t.getAttribute(a), m = u && u.indexOf(ROOT + "photos/") === 0 && /([0-9a-f-]{36})\.webp$/.exec(u);
+    if (m) t.setAttribute(a, (window.BB_CONFIG || {}).supabaseUrl + "/storage/v1/object/public/card-photos/cards/" + m[1] + ".jpg");
+  }, true);
+
+  window.BBCrop = { photo: photo, parse: parse, base: base, make: make, html: html, srcRect: srcRect, boardPhoto: boardPhoto, pageCards: pageCards };
 })();

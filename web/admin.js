@@ -483,7 +483,7 @@
   }
   async function uploadBlob(blob) {
     var path = "cards/" + (crypto.randomUUID ? crypto.randomUUID() : Date.now() + "-" + Math.random().toString(36).slice(2)) + ".jpg";
-    var r = await sb.storage.from("card-photos").upload(path, blob, { contentType: "image/jpeg", upsert: false });
+    var r = await sb.storage.from("card-photos").upload(path, blob, { contentType: "image/jpeg", cacheControl: "31536000", upsert: false });
     if (r.error) throw r.error;
     return path;
   }
@@ -531,7 +531,7 @@
   }
   async function uploadPhoto(file, max) {
     var blob = await resize(file, max || 1100), path = "cards/" + (crypto.randomUUID ? crypto.randomUUID() : Date.now() + "-" + Math.random().toString(36).slice(2)) + ".jpg";
-    var r = await sb.storage.from("card-photos").upload(path, blob, { contentType: "image/jpeg", upsert: false });
+    var r = await sb.storage.from("card-photos").upload(path, blob, { contentType: "image/jpeg", cacheControl: "31536000", upsert: false });
     if (r.error) throw r.error;
     return path;
   }

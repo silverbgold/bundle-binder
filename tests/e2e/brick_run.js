@@ -673,6 +673,17 @@ const gotIt = (page) => page.waitForSelector(".gotit .gt", { timeout: 8000 }).th
   ok((await q1("select count(*)::int n from bounties where given_at is not null")).n === 1 && (await S.textContent("#bounties")).includes("Nobody"), "the seller sees the winners and ticks a prize off as sent");
   await Z.context().close();
 
+  // sale photos served from this site, with Supabase as the fallback
+  { const [id, id2] = fs.readdirSync(path.join(H.WEB, "photos/s")).map((x) => x.replace(".webp", "")), F = await buyer(browser, base, mock), asked = [];
+    await F.context().route("**/storage/v1/object/public/card-photos/**", (r) => { asked.push(r.request().url()); return r.fulfill({ contentType: "image/svg+xml", body: svg(1, false) }); });
+    await F.waitForFunction(() => window.BBCrop);
+    const u = await F.evaluate(async (id) => { const P = "cards/" + id + ".jpg#box=0,0,0.5,0.5,0.75", w = (p, s) => new Promise((r) => { const i = new Image(); i.onload = () => r([i.naturalWidth, i.src]); i.onerror = () => {}; i.src = BBCrop.photo(p, s); document.body.append(i); }); return { small: await w(P, true), big: await w(P), other: BBCrop.photo("cards/00000000-0000-0000-0000-000000000000.jpg"), logo: BBCrop.photo("logos/x.jpg") }; }, id);
+    ok(u.small[1] === base + "/photos/s/" + id + ".webp" && u.small[0] < u.big[0] && u.big[0] > 1200 && u.other === "" && u.logo === "" && !asked.length, "copied photos load from this site, small for previews and large for reading; others still come from Supabase");
+    await F.route("**/photos/**/*.webp", (r) => r.fulfill({ status: 404, body: "" })); await F.route("**/photos/*.webp", (r) => r.fulfill({ status: 404, body: "" }));
+    await F.evaluate((id) => { const d = document.createElement("div"); d.id = "fb"; d.innerHTML = '<img src="' + BBCrop.photo("cards/" + id + ".jpg", true) + '">' + BBCrop.html("cards/" + id + ".jpg#box=0,0,0.5,0.5,0.75", (p) => BBCrop.photo(p)); document.body.append(d); }, id2);
+    ok(await F.waitForFunction(() => /\/storage\/v1\//.test(document.querySelector("#fb img").src) && /\/storage\/v1\//.test(document.querySelector("#fb image").getAttribute("href")), null, { timeout: 5000 }).then(() => true, () => false), "a copy that doesn't load falls back to the original, for whole photos and single cards");
+    await F.context().close(); }
+
   // remove an old sale from the list
   await S.click('[data-act="tab"][data-tab="sales"]'); await S.waitForSelector('[data-bk="open-sale"], [data-bk="list"]'); if (await S.locator('[data-bk="list"]').count()) await S.click('[data-bk="list"]');
   await S.waitForSelector(`[data-bk="del-sale"][data-id="${SALE}"]`); const RM = S.locator(`[data-bk="del-sale"][data-id="${SALE}"]`);

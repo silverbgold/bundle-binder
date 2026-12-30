@@ -34,6 +34,7 @@
     return { opens: open, closes: close };
   }
   function gridFor(cents) { return cents <= 50 ? 16 : cents <= 200 ? 9 : cents <= 500 ? 4 : 1; }
+  function shopUrl(p) { return window.BBCrop.photo(p) || X().imgUrl(p); }   // the copy on this site when there is one
   function colsFor(n) { return n <= 1 ? 1 : n <= 4 ? 2 : n <= 9 ? 3 : n <= 16 ? 4 : 5; }
   function stateOf(s) { var n = Date.now(); if (!s.published) return "draft"; if (s.status === "closed" || Date.parse(s.closes_at) <= n) return "closed"; if (Date.parse(s.opens_at) > n) return "upcoming"; return "open"; }
   var STATE = { draft: ["Draft", ""], upcoming: ["Scheduled", "acc"], open: ["Live", "ok"], closed: ["Closed", ""] };
@@ -117,7 +118,7 @@
   async function smaller(im, max) {
     var W = im.naturalWidth, H = im.naturalHeight, k = Math.min(1, max / Math.max(W, H)), cv = document.createElement("canvas"); cv.width = Math.round(W * k); cv.height = Math.round(H * k);
     cv.getContext("2d").drawImage(im, 0, 0, cv.width, cv.height);
-    var b = await new Promise(function (r) { cv.toBlob(r, "image/jpeg", 0.9); }), o = { blob: b, W: cv.width, H: cv.height }; cv.width = cv.height = 0; if (!b) throw new Error("photo"); return o;
+    var b = await new Promise(function (r) { cv.toBlob(r, "image/jpeg", 0.78); }), o = { blob: b, W: cv.width, H: cv.height }; cv.width = cv.height = 0; if (!b) throw new Error("photo"); return o;
   }
   function inTurn(fn) { var p = prepChain.then(fn); prepChain = p.catch(function () {}); return p; }
   function prep(file) {   // -> { id, url (small picture), big (blob to upload), W, H, ready }
@@ -368,7 +369,7 @@
       + bountyHTML(s) + '<div class="salemgr"><section class="panel bkp"><h3>Boards</h3>' + Object.keys(boards).sort(function (a, b) { return a - b; }).map(function (bn) {
         return '<div class="mboard"><div class="bpvh">Board ' + bn + '</div><div class="bpvg" style="--c:' + colsFor(per) + '">' + boards[bn].map(function (c) {
           var lead = c.claims.find(function (k) { return k.leading; }), tag = c.status === "won" ? (lname(c.win_letter) + " " + (c.winner || "")) : c.status === "archive" ? "leftover" : c.status === "archive_sold" ? "sold (leftover)" : lead ? lname(lead.letter) + " @" + lead.handle : "open";
-          return '<button class="mcell' + ((K.bt.how === "hand" && st !== "closed" ? K.bt.cards[c.card_id] : K.pick === c.card_id) ? ' on' : '') + (c.status === "won" || lead ? ' taken' : '') + '" data-bk="pick" data-id="' + c.card_id + '">' + (c.front ? window.BBCrop.html(c.front, X().imgUrl, "", "cover") : '') + '<i>' + c.num + '</i>' + (bountyFor(c.card_id) ? '<b class="mbty">★</b>' : '') + '<em>' + esc(tag) + '</em></button>';
+          return '<button class="mcell' + ((K.bt.how === "hand" && st !== "closed" ? K.bt.cards[c.card_id] : K.pick === c.card_id) ? ' on' : '') + (c.status === "won" || lead ? ' taken' : '') + '" data-bk="pick" data-id="' + c.card_id + '">' + (c.front ? window.BBCrop.html(c.front, function (p) { return window.BBCrop.photo(p, true) || X().imgUrl(p); }, "", "cover") : '') + '<i>' + c.num + '</i>' + (bountyFor(c.card_id) ? '<b class="mbty">★</b>' : '') + '<em>' + esc(tag) + '</em></button>';
         }).join("") + '</div></div>';
       }).join("") + '</section><section class="panel bkp" id="cardpanel">' + cardPanelHTML(s) + '</section></div>';
   }
@@ -377,7 +378,7 @@
     if (!c) return '<h3>Claims by card</h3><p class="note">Tap a card to see every claim on it, ranked (letter first, then the earliest confirm), and to edit its searchable details and storage location.</p>';
     var st = stateOf(s);
     return '<div class="row2"><h3>Card #' + c.num + ' · board ' + c.post + '</h3><button class="btn ghost sm" data-bk="unpick">✕</button></div>'
-      + '<div class="cpimgs">' + (c.front ? window.BBCrop.html(c.front, X().imgUrl, "front") : '') + (c.back ? window.BBCrop.html(c.back, X().imgUrl, "back") : '') + '</div>'
+      + '<div class="cpimgs">' + (c.front ? window.BBCrop.html(c.front, shopUrl, "front") : '') + (c.back ? window.BBCrop.html(c.back, shopUrl, "back") : '') + '</div>'
       + '<p class="note">' + (c.status === "won" ? 'Won by <b>' + esc(c.winner) + '</b> with ' + esc(lname(c.win_letter)) + ' for ' + money(c.win_cents) : c.status === "archive" ? 'Leftover in the archive at ' + money(c.archive_cents) : c.status === "archive_sold" ? 'Sold from the archive to ' + esc(c.winner) : 'Open') + '</p>'
       + (bountyFor(c.card_id) ? '<p class="note">★ Bounty: <b>' + esc(bountyFor(c.card_id).prize) + '</b></p>' : '')
       + '<h4>Claims</h4>' + (c.claims.length ? '<ol class="claimlist">' + c.claims.map(function (k) { return '<li class="' + (k.leading ? 'lead' : '') + '"><b>' + lname(k.letter) + '</b> @' + esc(k.handle) + (k.spot ? ' (' + esc(k.spot) + ')' : '') + ' <small>' + new Date(k.confirmed_at).toLocaleString() + ' · ' + esc(k.status) + (k.leading ? ' · leading' : '') + '</small></li>'; }).join("") + '</ol>' : '<p class="note">No claims.</p>')
@@ -403,7 +404,7 @@
       for (var k = 0; k < cards.length; k++) {
         var cx = pad + (k % c) * (cw + gap), cy = head + Math.floor(k / c) * (ch + gap);
         x.fillStyle = "#1a1d27"; x.fillRect(cx, cy, cw, ch);
-        if (cards[k].front) { try { var im = new Image(); im.crossOrigin = "anonymous"; im.src = X().imgUrl(cards[k].front); await im.decode(); var sr = window.BBCrop.srcRect(cards[k].front, im), sc = Math.min(cw / sr.w, ch / sr.h), iw = sr.w * sc, ih = sr.h * sc; x.drawImage(im, sr.x, sr.y, sr.w, sr.h, cx + (cw - iw) / 2, cy + (ch - ih) / 2, iw, ih); } catch (e) {} }
+        if (cards[k].front) { try { var im = new Image(); im.crossOrigin = "anonymous"; im.src = shopUrl(cards[k].front); await im.decode(); var sr = window.BBCrop.srcRect(cards[k].front, im), sc = Math.min(cw / sr.w, ch / sr.h), iw = sr.w * sc, ih = sr.h * sc; x.drawImage(im, sr.x, sr.y, sr.w, sr.h, cx + (cw - iw) / 2, cy + (ch - ih) / 2, iw, ih); } catch (e) {} }
         x.fillStyle = "rgba(7,8,12,.85)"; x.fillRect(cx + 10, cy + 10, 70, 56); x.fillStyle = "#fff"; x.font = "bold 40px Arial"; x.textAlign = "center"; x.fillText(String(cards[k].num), cx + 45, cy + 52); x.textAlign = "left";
       }
       x.fillStyle = "#9a9789"; x.font = "26px Arial"; x.fillText("Claim on " + location.host + " · " + (s.format === "full" ? money(s.price_full_cents) + " a card" : lettersOf(s.format).map(function (l) { return lname(l) + " " + money(lcents(s, l)); }).join("  ")), pad, cv.height - 28);
