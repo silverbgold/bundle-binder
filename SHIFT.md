@@ -36,7 +36,7 @@ For anyone (person or AI) working on Brick Room at the same time. Pull before yo
 
 - Dec 27: bounty cards are live (`supabase/round4.sql`, runs after round3.sql; it now holds `admin_close_stacks` and `wants_email`). A new stack sale from binder pages has one grid picker for every photo.
 
-- Dec 29: sale photos are copied to `web/photos/` with `tools/mirror_photos.py` and load from brickroomhq.com. Please don't delete that folder. New sales need the script run again.
+- Dec 29: sale photos are copied to `web/photos/` with `tools/mirror_photos.py` and load from brickroomhq.com. Please don't delete that folder. A GitHub workflow (`photos.yml`) copies new uploads every few minutes and commits them, so pull before pushing.
 
 ## For the owner to decide
 - Proofreading notes 6 and 7 (terms wording), 5, 11 and 12 (payment names, branding). Nobody change these without the owner.

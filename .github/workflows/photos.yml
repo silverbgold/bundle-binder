@@ -1,0 +1,38 @@
+# Copies newly uploaded sale photos to web/photos/ as smaller files, then publishes the site.
+# Until a photo is copied, buyers get it from Supabase, so a late run never leaves a gap.
+name: Copy new sale photos
+
+on:
+  schedule:
+    - cron: "3-58/5 * * * *"   # GitHub may start it a few minutes late
+  workflow_dispatch: {}
+
+permissions:
+  contents: write   # commit the copies
+  actions: write    # start the publish workflow (a push made here doesn't start it)
+
+concurrency:
+  group: copy-photos
+  cancel-in-progress: false
+
+jobs:
+  copy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - run: pip install --quiet pillow==11.3.0
+      - run: python3 tools/mirror_photos.py --new
+      - name: Save and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git add web/photos
+          git diff --cached --quiet && { echo "Nothing new."; exit 0; }
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -qm "Copy new sale photos"
+          for i in 1 2 3; do git pull -q --rebase origin main && git push -q origin HEAD:main && break; [ $i = 3 ] && exit 1; sleep 5; done
+          gh workflow run pages.yml -R "$GITHUB_REPOSITORY" --ref main

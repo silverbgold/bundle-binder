@@ -36,3 +36,4 @@ psql -d bb_round3 -q -v ON_ERROR_STOP=1 -f tests/round3_test.sql 2>&1 | grep -E 
 psql -qc 'drop database if exists bb_round4' -c 'create database bb_round4'
 psql -d bb_round4 -q -v ON_ERROR_STOP=1 -f tests/stubs.sql -f schema.sql -f brick.sql -f seller_invites.sql -f stores.sql -f seller_applications.sql -f weekly_summary.sql -f discord.sql -f ask.sql -f own_claims.sql -f round2.sql -f round3.sql -f round4.sql >/dev/null 2>&1
 psql -d bb_round4 -q -v ON_ERROR_STOP=1 -f tests/round4_test.sql 2>&1 | grep -E 'NOTICE:  ok|ALL ROUND 4 TESTS PASSED|FAIL|ERROR' | sed 's/^.*NOTICE:  //'
+psql -d bb_round4 -q -v ON_ERROR_STOP=1 -f round5.sql -f tests/round5_test.sql 2>&1 | grep -E 'NOTICE:  ok|ALL ROUND 5 TESTS PASSED|FAIL|ERROR' | sed 's/^.*NOTICE:  //'

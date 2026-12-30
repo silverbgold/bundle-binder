@@ -167,7 +167,8 @@ Run `supabase/stores.sql` (after `seller_invites.sql`). Then:
 - **Sellers can't claim in their own sales.** Run `supabase/own_claims.sql` last. A store login is blocked in its own store's sales; an owner login in Brick Room's own sales.
 - **Sale photos on this site.** `python3 tools/mirror_photos.py cards/<id>.jpg …` copies photos from Supabase to `web/photos/` as smaller
   files; push to publish. Buyers then load them from brickroomhq.com instead of using up Supabase's monthly download allowance (5 GB on
-  the Free plan). Photos without a copy, or whose copy fails, load from Supabase. Run it after each new sale is uploaded.
+  the Free plan). Photos without a copy, or whose copy fails, load from Supabase. `.github/workflows/photos.yml` does this by itself every
+  few minutes for new uploads (`--new`). It stops with an error before the site reaches GitHub's 1 GB limit.
 - **Bounty cards.** Run `supabase/round4.sql` after `round3.sql`. On a sale's page a seller puts a prize on cards, picked by hand or at
   random, and chooses whether buyers see it. An A or full claim wins it at once; otherwise the card's winner gets it at the close.
   Winners get an alert. Stack credit comes off the next invoice by itself (a void invoice gives it back); other prizes stay on the

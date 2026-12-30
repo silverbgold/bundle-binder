@@ -21,7 +21,7 @@ function setupDb() {
   psql(["-d", DB, "-f", path.join(H.ROOT, "supabase/stores.sql")]);
   psql(["-d", DB, "-f", path.join(H.ROOT, "supabase/seller_applications.sql")]);
   psql(["-d", DB, "-f", path.join(H.ROOT, "supabase/weekly_summary.sql")]);
-  for (const f of ["discord", "ask", "own_claims", "round2", "round3", "round4"]) psql(["-d", DB, "-f", path.join(H.ROOT, "supabase/" + f + ".sql")]);
+  for (const f of ["discord", "ask", "own_claims", "round2", "round3", "round4", "round5"]) psql(["-d", DB, "-f", path.join(H.ROOT, "supabase/" + f + ".sql")]);
   psql(["-d", DB], `
     grant usage on all sequences in schema public to anon, authenticated;
     insert into admins values ('${ADMIN}');
