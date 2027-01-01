@@ -264,3 +264,17 @@ button.salecard:hover,.storecard:hover,.bthumb:hover{transform:translateY(-3px);
 .bspot .bty,.bcell .bty{width:15px;height:15px;font-size:10px;right:2px;top:2px}
 .btyline{margin:0;padding:9px 11px;border:1px solid #ffd76a;border-radius:9px;color:#ffd76a} .btyline small{display:block;color:var(--muted);margin-top:2px}
 .btyicon{display:grid;place-items:center;font-size:22px;color:#ffd76a}
+
+/* card details behind the i, and canceling a claim */
+.cwrap{position:relative;display:block}
+.ibtn{position:absolute;left:0;bottom:0;margin:0 0 4px 4px;z-index:2;width:26px;height:26px;padding:0;border:0;border-radius:50%;display:grid;place-items:center;font:italic 700 16px/1 Georgia,serif;background:#e9edf6;color:#10131c;box-shadow:0 0 0 2px rgb(5 6 9 / .8);cursor:pointer}
+.ibtn:focus-visible{outline:3px solid var(--gold-hi)} .iline{align-self:flex-start;display:inline-flex;align-items:center;gap:8px} .iline .ibtn{position:static;margin:0;width:20px;height:20px;font-size:13px}
+.iback{position:fixed;inset:0;z-index:70;background:rgb(3 4 8 / .75)}
+.ibox{position:fixed;z-index:71;left:50%;top:50%;transform:translate(-50%,-50%);width:min(380px,calc(100% - 32px));max-height:88vh;overflow:auto;display:flex;flex-direction:column;gap:12px;padding:16px;background:#141722;border:1px solid rgb(227 185 91 / .35);border-radius:16px}
+.ibox dl{display:grid;grid-template-columns:auto 1fr;gap:8px 14px;margin:0} .ibox dt{color:var(--muted);font-size:13.5px} .ibox dd{margin:0;font-weight:600;overflow-wrap:anywhere}
+.ibackpic{text-align:center} .ibackpic img,.ibackpic svg{display:inline-block;max-width:100%;max-height:44vh;border-radius:8px}
+#undo{position:fixed;z-index:75;left:50%;bottom:calc(12px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);width:min(420px,calc(100% - 24px));display:flex;align-items:center;gap:12px;padding:10px 12px;background:#1b1f2c;border:1px solid var(--gold);border-radius:12px;box-shadow:0 14px 34px -8px #000}
+#undo.up{bottom:auto;top:calc(8px + env(safe-area-inset-top,0px))} #undo .grow{flex:1;min-width:0} #undo small{display:block;color:var(--muted);font-size:12.5px}
+.btn.undo{flex:none;background:var(--bad);border-color:var(--bad);color:#200a0c;font-weight:700} .btn.undo b{font-variant-numeric:tabular-nums}
+.zspot.st-mine+.ibtn,.zspot.st-bumped+.ibtn{margin-bottom:26px}
+.hasundo .toast{bottom:calc(84px + env(safe-area-inset-bottom,0px))}

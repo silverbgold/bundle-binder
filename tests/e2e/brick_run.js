@@ -21,7 +21,7 @@ function setupDb() {
   psql(["-d", DB, "-f", path.join(H.ROOT, "supabase/stores.sql")]);
   psql(["-d", DB, "-f", path.join(H.ROOT, "supabase/seller_applications.sql")]);
   psql(["-d", DB, "-f", path.join(H.ROOT, "supabase/weekly_summary.sql")]);
-  for (const f of ["discord", "ask", "own_claims", "round2", "round3", "round4", "round5"]) psql(["-d", DB, "-f", path.join(H.ROOT, "supabase/" + f + ".sql")]);
+  for (const f of ["discord", "ask", "own_claims", "round2", "round3", "round4", "round5", "round6"]) psql(["-d", DB, "-f", path.join(H.ROOT, "supabase/" + f + ".sql")]);
   psql(["-d", DB], `
     grant usage on all sequences in schema public to anon, authenticated;
     insert into admins values ('${ADMIN}');
@@ -658,7 +658,8 @@ const gotIt = (page) => page.waitForSelector(".gotit .gt", { timeout: 8000 }).th
   ok((await Z.locator(".bthumb .bty").count()) === 1, "buyers see a star on the shown bounty only, not the surprises");
   await Z.click(".bthumb"); await Z.waitForSelector(".zoom"); await Z.click(`.zoom [data-act="card"][data-id="${bc(1)}"]`); await Z.waitForSelector(".btyline");
   ok((await Z.textContent(".btyline")).includes("$5 stack credit"), "the card says what the prize is"); await Z.waitForTimeout(400); await Z.screenshot({ path: path.join(__dirname, "shot-bounty-buyer.png") });
-  await Z.click('.lbtn[data-l="A"]'); await Z.waitForFunction(() => /You won a bounty/.test((document.getElementById("toast") || {}).textContent || ""), null, { timeout: 9000 }).then(() => ok(true, "claiming it at full price pops up the prize"), () => ok(false, "claiming it at full price pops up the prize"));
+  await Z.click('.lbtn[data-l="A"]'); await gotIt(Z); await pool.query("select award_due_bounties()"); ok((await q1("select count(*)::int n from bounties where winner is not null")).n === 0, "the prize waits until the claim can't be canceled");
+  await pool.query(`update claims set confirmed_at = confirmed_at - interval '40 seconds' where card_id = '${bc(1)}'`); await pool.query("select award_due_bounties()"); await Z.waitForFunction(() => /You won a bounty/.test((document.getElementById("toast") || {}).textContent || ""), null, { timeout: 9000 }).then(() => ok(true, "claiming it at full price pops up the prize"), () => ok(false, "claiming it at full price pops up the prize"));
   const hid = (await q1(`select card_id from bounties where sale_id = '${BS}' and not shown limit 1`)).card_id;
   const zoe = (await q1("select user_id from profiles where handle = 'zoe'")).user_id;
   await pool.query(`insert into claims (sale_id, board_id, card_id, user_id, letter, cents, confirmed_at, locks_at) values ('${BS}', 'b0a20000-0000-0000-0000-0000000000b9', '${hid}', '${zoe}', 'B', 100, now() - interval '1 minute', now())`);
@@ -672,6 +673,55 @@ const gotIt = (page) => page.waitForSelector(".gotit .gt", { timeout: 8000 }).th
   await S.click('[data-bk="list"]'); await S.click(`[data-bk="open-sale"][data-id="${BS}"]`); await S.waitForSelector(".btgiven"); await S.check(".btgiven"); await S.waitForTimeout(500);
   ok((await q1("select count(*)::int n from bounties where given_at is not null")).n === 1 && (await S.textContent("#bounties")).includes("Nobody"), "the seller sees the winners and ticks a prize off as sent");
   await Z.context().close();
+
+  // card details from a CSV, and canceling a claim
+  const CS = "5a1e0000-0000-0000-0000-0000000000c9", cc = (n) => "c0000000-0000-0000-0000-0000000008" + String(n).padStart(2, "0"), toastHas = (p, re) => p.waitForFunction((x) => new RegExp(x).test((document.getElementById("toast") || {}).textContent || ""), re, { timeout: 8000 }).then(() => true, () => false);
+  await pool.query(`insert into sales (id, name, format, per_board, opens_at, closes_at, published) values ('${CS}', 'Scanned cards', 'abck', 9, now() - interval '1 hour', now() + interval '2 days', false)`);
+  await pool.query(`insert into boards (id, sale_id, num) values ('b0a20000-0000-0000-0000-0000000000c9', '${CS}', 1)`);
+  await pool.query(`insert into sale_cards (id, sale_id, board_id, spot, num, front_path) select ('c0000000-0000-0000-0000-0000000008' || lpad(n::text, 2, '0'))::uuid, '${CS}', 'b0a20000-0000-0000-0000-0000000000c9', n, n, 'https://cards.test/f' || n || '.svg#box=' || ((n - 1) % 3) / 3.0 || ',' || ((n - 1) / 3) / 3.0 || ',0.32,0.32,0.72' from generate_series(1, 9) n`);
+  await pool.query(`update sale_cards set front_path = regexp_replace(front_path, 'f[0-9]+', 'f1') where sale_id = '${CS}'`);
+  await S.click('[data-act="tab"][data-tab="sales"]'); await S.waitForSelector('[data-bk="open-sale"], [data-bk="list"]'); if (await S.locator('[data-bk="list"]').count()) await S.click('[data-bk="list"]');
+  await S.click(`[data-bk="open-sale"][data-id="${CS}"]`); await S.waitForSelector("#cardinfo"); await S.click("#ci-box summary");
+  { const [dl] = await Promise.all([S.waitForEvent("download"), S.click('[data-bk="ci-blank"]')]); const t = fs.readFileSync(await dl.path(), "utf8"); ok(/^\uFEFFboard,position,player,year,set,card number,parallel,back\r\n1,1,,,,,,\r\n1,2,/.test(t) && t.split("\r\n").length === 10, "the blank CSV has a row ready for every card"); }
+  await S.fill("#ci-text", "board,position,player\n1,12,Nobody"); await S.click('[data-bk="ci-check"]'); ok((await S.textContent("#ci-plan")).includes("no board 1, position 12"), "a row for a card that isn't there is pointed out");
+  const back = await S.evaluate(() => { const c = document.createElement("canvas"); c.width = 1500; c.height = 2000; const x = c.getContext("2d"); x.fillStyle = "#264"; x.fillRect(0, 0, 1500, 2000); return c.toDataURL("image/jpeg").split(",")[1]; });
+  await S.setInputFiles("#ci-backs", [{ name: "scan002.JPG", mimeType: "image/jpeg", buffer: Buffer.from(back, "base64") }]); await S.waitForTimeout(200);
+  await S.setInputFiles("#ci-csv", { name: "x.csv", mimeType: "text/csv", buffer: Buffer.from('Board #,Position,Player,Year,Set Name,Card Number,Parallel,Back,Score\n1,1,Mike Trout,2021,"Topps, Chrome",27,Gold,scan002.jpg,0.9\n1,2,<b>Ohtani</b>,2018,Topps,700,,missing.jpg,0.8\n1,3,,,,,,,\n') });
+  await S.waitForSelector('[data-bk="ci-save"]'); { const t = await S.textContent("#ci-plan"); ok(t.includes("2 cards matched") && t.includes("Columns not used: Score") && t.includes("Missing missing.jpg") && (await q1("select count(*)::int n from sale_cards where info is not null")).n === 0, "choosing a CSV shows what matched, what's missing and what's ignored, and saves nothing yet"); }
+  await S.screenshot({ path: path.join(__dirname, "shot-cardinfo-seller.png"), fullPage: true });
+  await S.click('[data-bk="ci-save"]'); ok(await toastHas(S, "Details saved on 2 cards"), "then they're saved");
+  { const x = await q1(`select info, back_path, title from sale_cards where id = '${cc(1)}'`); ok(x.info.set === "Topps, Chrome" && /^cards\/.+\.jpg$/.test(x.back_path) && x.title === "2021 Topps, Chrome Mike Trout #27 Gold", "with the back photo uploaded and a title buyers can search for"); }
+  await S.click('[data-bk="bt-set"][data-v="random"]').catch(() => {}); await S.click(`.mcell[data-id="${cc(1)}"]`); await S.fill("#ci-year", "2022"); await S.click('[data-bk="save-card"]'); await S.waitForTimeout(700);
+  { const x = await q1(`select info, back_path, title from sale_cards where id = '${cc(1)}'`); ok(x.info.year === "2022" && x.title.startsWith("2022 Topps") && /^cards/.test(x.back_path), "one wrong detail can be corrected before publishing, and the back stays"); }
+  { const was = S.viewportSize(); await S.setViewportSize({ width: 390, height: 844 }); await S.waitForTimeout(200); ok(await S.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), "the card details panel fits a phone"); await S.setViewportSize(was); }
+  await S.click('[data-bk="publish"]'); await S.waitForSelector('[data-bk="unpublish"]');
+
+  const Q = await buyer(browser, base, mock, { context: { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true } });
+  await Q.click('[data-act="tab"][data-tab="account"]').catch(() => {}); await signUp(Q, "quinn@example.com", "quinn");
+  await Q.click('[data-act="tab"][data-tab="open"]'); await Q.click(`[data-act="sale"][data-id="${CS}"]`); await Q.waitForSelector(".bthumb"); await Q.click(".bthumb"); await Q.waitForSelector(".zoom .ibtn");
+  ok((await Q.locator(".zoom .zspot").count()) === 9 && (await Q.locator(".zoom .ibtn").count()) === 2, "only cards with details have an i, on the board photo");
+  await Q.click(`.zoom .ibtn[data-id="${cc(1)}"]`); await Q.waitForSelector("#cinfo .ibox");
+  { const t = await Q.textContent("#cinfo"); ok(["Mike Trout", "2022", "Topps, Chrome", "27", "Gold"].every((w) => t.includes(w)) && (await Q.locator("#cinfo img").count()) === 1 && (await Q.locator(".mcard").count()) === 0 && (await q1(`select count(*)::int n from claims where sale_id = '${CS}'`)).n === 0, "tapping it shows the details and the back, and never claims or opens the card"); }
+  await Q.waitForTimeout(300); await Q.screenshot({ path: path.join(__dirname, "shot-cardinfo-buyer.png") });
+  await Q.click('#cinfo .ibox [data-act="iclose"]'); await Q.click(`.zoom .ibtn[data-id="${cc(2)}"]`); ok((await Q.textContent("#cinfo")).includes("<b>Ohtani</b>") && !(await Q.textContent("#cinfo")).includes("Parallel"), "text from the CSV is shown as text, and empty details are left out"); await Q.click('#cinfo .ibox [data-act="iclose"]');
+  await Q.click('[data-act="zmode"][data-m="cards"]'); await Q.waitForSelector(".ctile"); ok((await Q.locator(".ctile .ibtn").count()) === 2, "and in card view"); await Q.screenshot({ path: path.join(__dirname, "shot-cardinfo-tiles.png") }); await Q.click('[data-act="zmode"][data-m="photo"]');
+
+  await pool.query(`insert into claims (sale_id, board_id, card_id, user_id, letter, cents, confirmed_at, locks_at) values ('${CS}', 'b0a20000-0000-0000-0000-0000000000c9', '${cc(5)}', '${zoe}', 'C', 50, now() - interval '5 minutes', now())`);
+  const take = async (p, n, l) => { await p.click(`.zoom [data-act="card"][data-id="${cc(n)}"]`); await p.waitForSelector(".mcard .lbtn"); await p.waitForTimeout(400); await p.click(`.lbtn[data-l="${l}"]`); await p.waitForSelector("#undo"); };
+  await take(Q, 5, "B"); { const t = await Q.textContent("#undo"); ok(/Card #5 · B/.test(t) && /Cancels used: 0 of 10/.test(t) && /Cancel claim \((2\d|30)\)/.test(t), "right after a claim there's a Cancel button with a countdown and the tally"); }
+  await Q.evaluate(() => document.querySelector("#undo button").click()); await Q.waitForTimeout(300); ok((await q1(`select count(*)::int n from claims where card_id = '${cc(5)}' and status = 'active'`)).n === 2, "a double tap on a letter doesn't cancel it");
+  await Q.waitForTimeout(1800); await Q.screenshot({ path: path.join(__dirname, "shot-cancel.png") });
+  await Q.click(`.zoom [data-act="card"][data-id="${cc(6)}"]`); await Q.waitForSelector(".mcard .lbtn"); await Q.waitForTimeout(300);
+  ok(await Q.evaluate(() => { const u = document.getElementById("undo").getBoundingClientRect(); return [...document.querySelectorAll(".lbtn")].every((b) => b.getBoundingClientRect().top >= u.bottom); }), "with another card open the bar moves off the letters"); await Q.screenshot({ path: path.join(__dirname, "shot-cancel-modal.png") }); await Q.click('.mcard [data-act="mclose"]');
+  await Q.click("#undo button"); ok(await toastHas(Q, "Claim canceled. Cancels used: 1 of 10"), "canceling says so and counts it");
+  ok((await q1(`select (card_leader('${cc(5)}')).user_id u`)).u === zoe && (await Q.locator("#undo").count()) === 0, "the card goes back to the buyer who led before"); await Q.waitForTimeout(600); ok((await Q.textContent("#topbar .tb-total")).includes("$0.00") && !(await Q.textContent("#topbar")).includes("pending"), "and comes off the total");
+  await take(Q, 6, "A"); ok((await Q.textContent("#undo")).includes("1 of 10"), "the tally shows on the next claim"); await pool.query(`update claims set confirmed_at = now() - interval '35 seconds' where card_id = '${cc(6)}'`); await Q.waitForTimeout(800); await Q.click("#undo button"); ok(await toastHas(Q, "Too late to cancel"), "after the time is up the server says no");
+  await pool.query(`insert into claim_cancels (claim_id, user_id, sale_id, card_id, letter) select gen_random_uuid(), (select user_id from profiles where handle = 'quinn'), '${CS}', '${cc(7)}', 'C' from generate_series(1, 9)`);
+  await Q.reload(); await Q.waitForSelector(".bk-tabs"); await Q.click('[data-act="tab"][data-tab="open"]'); await Q.click(`[data-act="sale"][data-id="${CS}"]`); await Q.waitForSelector(".bthumb"); await Q.click(".bthumb"); await Q.waitForSelector(".zoom .zspot");
+  await Q.click(`.zoom [data-act="card"][data-id="${cc(8)}"]`); await Q.waitForSelector(".mcard .lbtn"); ok((await Q.textContent(".mcard")).includes("used all 10 of your cancels"), "at 10 the card says so before they claim"); await Q.waitForTimeout(400); await Q.click('.lbtn[data-l="C"]'); await gotIt(Q); await Q.waitForTimeout(500); ok((await Q.locator("#undo").count()) === 0, "and there's no Cancel button any more");
+  await S.click('[data-act="tab"][data-tab="buyers"]'); await S.waitForSelector("#cancels"); { const t = await S.textContent("#cancels"); ok(t.includes("quinn has used all 10 cancels") && t.includes("10 of 10"), "the seller sees who hit the limit"); } await S.locator("#cancels").screenshot({ path: path.join(__dirname, "shot-cancels-seller.png") });
+  await S.click('[data-bk="cancels-reset"]'); await S.waitForFunction(() => /\D0 of 10/.test(document.getElementById("cancels").textContent)); ok((await S.textContent("#cancels")).includes("10 ever"), "and can start the count over once they've talked");
+  await Q.context().close();
 
   // sale photos served from this site, with Supabase as the fallback
   { const [id, id2] = fs.readdirSync(path.join(H.WEB, "photos/s")).map((x) => x.replace(".webp", "")), F = await buyer(browser, base, mock), asked = [];
