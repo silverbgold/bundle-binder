@@ -1,5 +1,5 @@
 -- Weekly summary email: the week's numbers next to the week before, plus open feedback grouped by request
--- (most people first). Also gives feedback a topic. Run after seller_applications.sql (it uses private_settings.alert_users).
+-- (most people first). Also gives feedback a topic. Run after seller_applications.sql (it uses private_settings.alert_users) and page_views.sql.
 
 alter table feedback add column if not exists topic text not null default '';
 
@@ -85,6 +85,7 @@ language sql stable security definer set search_path = public as $$
        where i.status in ('sent', 'paid') and i.sent_at >= p_from and i.sent_at < p_to group by s.id, s.name order by 3 desc limit 10) x), '[]'::json),
     'upcoming', coalesce((select json_agg(json_build_object('name', name, 'opens_at', opens_at, 'closes_at', closes_at) order by opens_at)
       from sales where published and closes_at > now() and opens_at < now() + interval '7 days'), '[]'::json),
+    'visits', visits_by_day(p_from, p_to), 'visits_before', visits_by_day(p_from - (p_to - p_from), p_from),
     'feedback', feedback_groups(p_from, p_to));
 $$;
 

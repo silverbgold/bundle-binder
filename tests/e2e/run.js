@@ -25,6 +25,7 @@ async function setupDb() {
   psql(["-d", DB, "-f", path.join(ROOT, "supabase/seller_invites.sql")]);
   psql(["-d", DB, "-f", path.join(ROOT, "supabase/stores.sql")]);
   psql(["-d", DB, "-f", path.join(ROOT, "supabase/seller_applications.sql")]);
+  psql(["-d", DB, "-f", path.join(ROOT, "supabase/page_views.sql")]);
   psql(["-d", DB, "-f", path.join(ROOT, "supabase/weekly_summary.sql")]);
   psql(["-d", DB], `
     insert into admins values ('${ADMIN}');

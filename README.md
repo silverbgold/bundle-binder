@@ -188,6 +188,7 @@ Run `supabase/stores.sql` (after `seller_invites.sql`). Then:
   (`ask_facts()`). Limits, an on/off switch and extra notes for it (`extra`) are in `ask_settings`; its knowledge is in `prompt.js`,
   so update that when the FAQ or terms change. Test with `node tests/ask/ask_run.mjs`.
 - **Home page views.** Run `supabase/page_views.sql`. The home page adds one to a daily total, with no cookies or visitor details; section 4 of the privacy policy describes it.
+  The same file holds the hidden daily visitor count: `web/visit.js` adds one the first time a browser opens the shop each day, and only the weekly summary shows it. Run it before `weekly_summary.sql`.
 - **Weekly summary email.** Run `supabase/weekly_summary.sql` (after `seller_applications.sql`) and deploy
   `supabase/functions/weekly-summary` with `--no-verify-jwt`. Every Monday at 13:00 UTC it emails the `alert_users` last week's
   numbers next to the week before, and open feedback grouped by request, most people first. It uses the same `RESEND_API_KEY`.
