@@ -34,6 +34,7 @@ For anyone (person or AI) working on Brick Room at the same time. Pull before yo
 
 - Dec 27: `supabase/round3.sql` runs after round2.sql and now holds `open_stack_for`, `admin_stacks` and `ensure_profile`. New for sellers: close out several stacks at once (Stacks > History keeps them), erase or undo stacking spots, and import spots and held stacks with a start date. Only the owners press those buttons: please don't close stacks, erase spots or import anything for them.
 
+- Jan 1: canceling a claim (30 seconds, 10 in all) and card details behind an **i** are live (`supabase/round6.sql`, runs after round5.sql; it now holds `admin_sale_detail` and `bounty_on_claim`). Full-price bounties are awarded by the `bounty-awards` job, 30–90 seconds after the claim. Atlas's `prompt.js` changed too, but the `discord-ask` function hasn't been redeployed: do that before switching Atlas on.
 - Dec 27: bounty cards are live (`supabase/round4.sql`, runs after round3.sql; it now holds `admin_close_stacks` and `wants_email`). A new stack sale from binder pages has one grid picker for every photo.
 
 - Dec 29: sale photos are copied to `web/photos/` with `tools/mirror_photos.py` and load from brickroomhq.com. Please don't delete that folder. A GitHub workflow (`photos.yml`) copies new uploads about every 15 minutes and commits them, so pull before pushing.
