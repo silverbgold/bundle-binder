@@ -3,38 +3,34 @@
 -- No rule changes. Run after round6.sql. Safe to run more than once. card_leader() still decides single cards: keep the order here the same as there.
 create index if not exists claims_sale_idx on claims (sale_id, status);
 
--- who leads each card of a sale (cards nobody leads are left out)
+-- who leads each card of a sale (cards nobody leads are left out). Every claim that could lead a card, best first: A or full price, B, C, cleanup, D.
 create or replace function sale_leaders(p_sale uuid) returns table (card_id uuid, claim_id uuid, user_id uuid, letter text, locks_at timestamptz, status text)
 language sql stable security definer set search_path = public as $$
-  with cs as (select c.id, c.board_id, s.format from sale_cards c join sales s on s.id = c.sale_id where c.sale_id = p_sale),
-  own as (select distinct on (k.card_id) k.* from cs join claims k on k.card_id = cs.id
-           where k.status in ('active','won') and k.letter in ('F','A','B','C') and not (k.letter = 'C' and cs.format = 'split')
-           order by k.card_id, case k.letter when 'B' then 2 when 'C' then 3 else 1 end, k.confirmed_at),
-  cl as (select distinct on (k.board_id) k.* from (select distinct board_id, format from cs) b join claims k on k.board_id = b.board_id
-          where k.status in ('active','won') and (k.letter = 'K' or (k.letter = 'C' and b.format = 'split')) order by k.board_id, k.confirmed_at),
-  d as (select distinct on (k.card_id) k.* from cs join claims k on k.card_id = cs.id where k.status in ('active','won') and k.letter = 'D' order by k.card_id, k.confirmed_at)
-  select cs.id, x.id, x.user_id, x.letter, x.locks_at, x.status
-    from cs left join own on own.card_id = cs.id left join cl on cl.board_id = cs.board_id left join d on d.card_id = cs.id
-    cross join lateral (select own.id, own.user_id, own.letter, own.locks_at, own.status where own.id is not null
-      union all select cl.id, cl.user_id, cl.letter, cl.locks_at, cl.status where own.id is null and cl.id is not null
-      union all select d.id, d.user_id, d.letter, d.locks_at, d.status where own.id is null and cl.id is null and d.id is not null) x
+  with cs as (select c.id, c.board_id, s.format from sale_cards c join sales s on s.id = c.sale_id where c.sale_id = p_sale)
+  select distinct on (x.card) x.card, x.id, x.user_id, x.letter, x.locks_at, x.status from (
+    select cs.id as card, case k.letter when 'B' then 2 when 'C' then 3 when 'D' then 5 else 1 end as rank, k.*
+      from cs join claims k on k.card_id = cs.id
+     where k.status in ('active','won') and k.letter in ('F','A','B','C','D') and not (k.letter = 'C' and cs.format = 'split')
+    union all
+    select cs.id, 4, k.*
+      from cs join claims k on k.board_id = cs.board_id
+     where k.status in ('active','won') and (k.letter = 'K' or (k.letter = 'C' and cs.format = 'split'))) x
+   order by x.card, x.rank, x.confirmed_at
 $$;
 
 -- who leads each card a buyer has an active claim on
 create or replace function user_leaders(p_user uuid) returns table (card_id uuid, claim_id uuid, user_id uuid, letter text, locks_at timestamptz, status text)
 language sql stable security definer set search_path = public as $$
-  with cs as (select distinct c.id, c.board_id, s.format from claims m join sale_cards c on c.id = m.card_id join sales s on s.id = m.sale_id where m.user_id = p_user and m.status = 'active' and s.status = 'active'),
-  own as (select distinct on (k.card_id) k.* from cs join claims k on k.card_id = cs.id
-           where k.status in ('active','won') and k.letter in ('F','A','B','C') and not (k.letter = 'C' and cs.format = 'split')
-           order by k.card_id, case k.letter when 'B' then 2 when 'C' then 3 else 1 end, k.confirmed_at),
-  cl as (select distinct on (k.board_id) k.* from (select distinct board_id, format from cs) b join claims k on k.board_id = b.board_id
-          where k.status in ('active','won') and (k.letter = 'K' or (k.letter = 'C' and b.format = 'split')) order by k.board_id, k.confirmed_at),
-  d as (select distinct on (k.card_id) k.* from cs join claims k on k.card_id = cs.id where k.status in ('active','won') and k.letter = 'D' order by k.card_id, k.confirmed_at)
-  select cs.id, x.id, x.user_id, x.letter, x.locks_at, x.status
-    from cs left join own on own.card_id = cs.id left join cl on cl.board_id = cs.board_id left join d on d.card_id = cs.id
-    cross join lateral (select own.id, own.user_id, own.letter, own.locks_at, own.status where own.id is not null
-      union all select cl.id, cl.user_id, cl.letter, cl.locks_at, cl.status where own.id is null and cl.id is not null
-      union all select d.id, d.user_id, d.letter, d.locks_at, d.status where own.id is null and cl.id is null and d.id is not null) x
+  with cs as (select distinct c.id, c.board_id, s.format from claims m join sale_cards c on c.id = m.card_id join sales s on s.id = m.sale_id where m.user_id = p_user and m.status = 'active' and s.status = 'active')
+  select distinct on (x.card) x.card, x.id, x.user_id, x.letter, x.locks_at, x.status from (
+    select cs.id as card, case k.letter when 'B' then 2 when 'C' then 3 when 'D' then 5 else 1 end as rank, k.*
+      from cs join claims k on k.card_id = cs.id
+     where k.status in ('active','won') and k.letter in ('F','A','B','C','D') and not (k.letter = 'C' and cs.format = 'split')
+    union all
+    select cs.id, 4, k.*
+      from cs join claims k on k.board_id = cs.board_id
+     where k.status in ('active','won') and (k.letter = 'K' or (k.letter = 'C' and cs.format = 'split'))) x
+   order by x.card, x.rank, x.confirmed_at
 $$;
 
 -- same as round2.sql, with sale_leaders
