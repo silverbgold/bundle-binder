@@ -907,16 +907,29 @@
   setInterval(function () {   // countdowns
     document.querySelectorAll("[data-countdown]").forEach(function (el) { el.textContent = fmtLeft(Date.parse(el.getAttribute("data-countdown")) - now()); });
   }, 1000);
-  setInterval(async function () {   // the open board refreshes every few seconds
-    if (document.hidden || !B.sale || B.sale.state !== "open" || B.pending) return;
-    await loadBoard(); if (B.zoom) { if (!document.querySelector(".zoom select:focus")) renderZoom(); } else if (B.tab === "open" || (B.tab === "stores" && B.sale)) renderMain(); if (B.modal) renderModal();
-  }, 3000);
-  setInterval(async function () {   // your Brick + outbid alerts
-    if (document.hidden || !B.session) return;
-    await loadMine(); renderSide();
-    if (B.tab === "alerts" && B.brick && B.brick.alerts_unread) loadAlerts();
-    if (B.tab === "stack" && !document.activeElement.matches("input,textarea,select")) renderMain();
-  }, 6000);
+  // Every few seconds a page asks for two short codes (live_version) and loads the board or the buyer's Brick again only if its code changed.
+  // One question at a time, and less often while the server is slow or failing, so a busy sale can't bury it.
+  var live = { busy: false, wait: 0, board: "", boardAt: 0, mine: "", mineAt: 0 };
+  async function checkLive() {
+    var open = !!(B.sale && B.sale.state === "open"), sid = open ? B.sale.id : null;
+    if (document.hidden || live.busy || Date.now() < live.wait || B.pending || (!open && !B.session) || (!open && Date.now() - live.mineAt < 4500)) return;
+    live.busy = true; var began = Date.now();
+    try {
+      var r = await sb.rpc("live_version", { p_sale: sid }), v = r.data || {}, t = Date.now();
+      if (r.error) { live.wait = t + 10000 + Math.random() * 10000; return; }
+      if (B.session && (v.mine !== live.mine || t - live.mineAt > 120000)) {   // your Brick + outbid alerts
+        await loadMine(); live.mine = v.mine; live.mineAt = t; renderSide();
+        if (B.tab === "alerts" && B.brick && B.brick.alerts_unread) loadAlerts();
+        if (B.tab === "stack" && !document.activeElement.matches("input,textarea,select")) renderMain();
+      } else if (!open) live.mineAt = t;
+      if (open && B.sale && B.sale.id === sid && (sid + v.board !== live.board || t - live.boardAt > 60000)) {
+        await loadBoard(); live.board = sid + v.board; live.boardAt = t;
+        if (B.zoom) { if (!document.querySelector(".zoom select:focus")) renderZoom(); } else if (B.tab === "open" || (B.tab === "stores" && B.sale)) renderMain(); if (B.modal) renderModal();
+      }
+      live.wait = Date.now() + Math.min(20000, (Date.now() - began) * 2);   // a slow answer earns a longer pause
+    } finally { live.busy = false; }
+  }
+  setInterval(checkLive, 3000);
   setInterval(async function () { if (document.hidden) return; var before = B.sales.map(function (s) { return s.id + s.state; }).join(); await loadSales(); if (before !== B.sales.map(function (s) { return s.id + s.state; }).join() && !B.zoom && !B.modal) { if (B.sale) B.sale = B.sales.find(function (s) { return s.id === B.sale.id; }) || B.sale; render(); } }, 30000);
 
   /* ---------- start ---------- */

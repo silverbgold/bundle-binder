@@ -113,7 +113,7 @@ screen (sidebar on computers, top bar on phones). Boards refresh every 3 seconds
 browser notification if allowed). Buyers pick 4 / 6 / 9 / 16 cards per screen; swipe between pages and boards; flip a card to
 see its back; optional quick claim buttons on big cards.
 
-**Rules (all enforced in the database; `supabase/round2.sql` to `round6.sql` hold the current versions and run last, in order):** claim styles are
+**Rules (all enforced in the database; `supabase/round2.sql` to `round7.sql` hold the current versions and run last, in order):** claim styles are
 Full, A & B, A B & C, or A B C and Cleanup. A > B > C > Cleanup; same letter → earliest claim. Cleanup (letter `K`) covers every
 card on the board without an A, B or C at close. Claims lock right away and can be outbid until close. The old `split` style
 (C = cleanup, D = one card) stays for finished sales. Sales close at their close time by themselves (11:59 PM ET on day 3 by default): winners are set,
@@ -169,6 +169,8 @@ Run `supabase/stores.sql` (after `seller_invites.sql`). Then:
   files; push to publish. Buyers then load them from brickroomhq.com instead of using up Supabase's monthly download allowance (5 GB on
   the Free plan). Photos without a copy, or whose copy fails, load from Supabase. `.github/workflows/photos.yml` does this by itself about every
   15 minutes for new uploads (`--new`). It stops with an error before the site reaches GitHub's 1 GB limit.
+- **Speed.** Run `supabase/round7.sql` after `round6.sql`. It works out every card's leader in one pass (`sale_leaders`, `user_leaders`) instead of calling `card_leader()` per card,
+  and the shop asks `live_version()` whether anything changed before loading a board again. If `card_leader()` ever changes, change those two with it; `round7_test.sql` compares them.
 - **Canceling a claim.** Run `supabase/round6.sql` after `round5.sql`. A buyer can cancel a claim for 30 seconds, 10 times in all (`cancel_rules()` holds both numbers;
   the FAQ, terms and Atlas's prompt repeat them). Sellers see the tally under Buyers, and an owner can start someone's count over. A bounty won at full price is awarded once the
   claim can't be canceled (the `bounty-awards` job, every minute), so nobody can claim, peek at a hidden prize and cancel.
